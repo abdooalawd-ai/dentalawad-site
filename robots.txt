@@ -1,5 +1,9 @@
 User-agent: *
 Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /api/
+Disallow: /r/
 
 # النطاق المعتمد: https://dentalawad.com/ — عدّل الرابط أدناه إذا تغيّر النطاق
 Sitemap: https://dentalawad.com/sitemap.xml

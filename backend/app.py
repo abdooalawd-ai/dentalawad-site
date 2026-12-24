@@ -1,0 +1,931 @@
+"""Clinic admin backend: auth, patients, appointments, reports + PDF sharing."""
+from __future__ import annotations
+
+import io
+import os
+import re
+import secrets
+import sqlite3
+from datetime import datetime, timedelta, timezone
+from functools import wraps
+from typing import Any
+
+from flask import Flask, Response, g, jsonify, make_response, render_template, request, send_file, send_from_directory, session
+from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import check_password_hash, generate_password_hash
+
+import db
+from pdf_report import build_report_pdf
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def env_bool(name: str, default: bool) -> bool:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
+app = Flask(__name__, template_folder=os.path.join(BASE_DIR, "templates"), static_folder=None)
+
+_secret = os.environ.get("SECRET_KEY")
+if not _secret:
+    _secret = secrets.token_urlsafe(48)
+    print("WARNING: SECRET_KEY is not set; using an ephemeral key (sessions reset on restart).", flush=True)
+
+app.config.update(
+    SECRET_KEY=_secret,
+    SESSION_COOKIE_NAME="clinic_admin_session",
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=env_bool("SESSION_COOKIE_SECURE", True),
+    PERMANENT_SESSION_LIFETIME=timedelta(days=7),
+    MAX_CONTENT_LENGTH=1024 * 1024,
+    JSON_AS_ASCII=False,
+)
+app.json.ensure_ascii = False
+try:
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=0)
+except Exception:
+    pass
+
+SHARE_EXPIRY_DAYS = max(1, min(60, int(os.environ.get("SHARE_EXPIRY_DAYS") or "14")))
+DOCTOR_NAME = os.environ.get("DOCTOR_NAME") or "د. عبدالله عبد الحكيم العوض"
+PUBLIC_BASE_URL = (os.environ.get("PUBLIC_BASE_URL") or "").rstrip("/")
+DEFAULT_SERVICES = [
+    "استشارة / فحص عام",
+    "زراعة الأسنان",
+    "تجميل الأسنان",
+    "قلع الأسنان وجراحة الفم",
+    "معالجة لبية وترميمية",
+    "التيجان والجسور",
+    "أسنان الأطفال",
+    "متابعة / مراجعة",
+]
+MAX_LOGIN_ATTEMPTS = 8
+LOGIN_WINDOW_MINUTES = 15
+
+db.init_db()
+db.seed_admin()
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+def clean(value: Any, max_len: int = 500) -> str:
+    text = "" if value is None else str(value)
+    text = text.replace("\x00", "").strip()
+    return text[:max_len]
+
+
+def is_valid_date(value: str) -> bool:
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value or ""):
+        return False
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+        return True
+    except ValueError:
+        return False
+
+
+def parse_iso_utc(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed
+    except ValueError:
+        return None
+
+
+def json_body() -> dict[str, Any]:
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def api_error(message: str, status: int = 400):
+    return jsonify({"error": message}), status
+
+
+def client_ip() -> str:
+    return request.remote_addr or "unknown"
+
+
+def base_url() -> str:
+    if PUBLIC_BASE_URL:
+        return PUBLIC_BASE_URL
+    return request.url_root.rstrip("/")
+
+
+def admin_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        uid = session.get("uid")
+        pwv = session.get("pwv")
+        if not uid or pwv is None:
+            return api_error("انتهت الجلسة. يرجى تسجيل الدخول مرة أخرى.", 401)
+        conn = db.connect()
+        try:
+            user = conn.execute("SELECT * FROM admin_users WHERE id = ?", (uid,)).fetchone()
+        finally:
+            conn.close()
+        if not user or int(user["password_version"]) != int(pwv):
+            session.clear()
+            return api_error("انتهت الجلسة. يرجى تسجيل الدخول مرة أخرى.", 401)
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            sent = request.headers.get("X-CSRF-Token") or ""
+            expected = session.get("csrf") or ""
+            if not sent or not expected or not secrets.compare_digest(sent, expected):
+                return api_error("طلب غير صالح (رمز الحماية مفقود). يرجى تحديث الصفحة.", 403)
+        g.admin = dict(user)
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+@app.after_request
+def add_headers(response: Response):
+    path = request.path or ""
+    if path.startswith("/api/") or path.startswith("/admin"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
+    if path.startswith("/r/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
+    if path == "/admin" or path.startswith("/admin/"):
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+            "connect-src 'self'; font-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
+        )
+    return response
+
+
+@app.errorhandler(413)
+def too_large(_error):
+    if request.path.startswith("/api/"):
+        return api_error("حجم البيانات المرسلة كبير جداً.", 413)
+    return "Request too large", 413
+
+
+@app.errorhandler(404)
+def not_found(_error):
+    if request.path.startswith("/api/"):
+        return api_error("العنصر المطلوب غير موجود.", 404)
+    return Response("الصفحة غير موجودة", status=404, mimetype="text/plain; charset=utf-8")
+
+
+@app.errorhandler(500)
+def server_error(_error):
+    if request.path.startswith("/api/"):
+        return api_error("حدث خطأ غير متوقع في الخادم. يرجى المحاولة مرة أخرى.", 500)
+    return Response("حدث خطأ غير متوقع", status=500, mimetype="text/plain; charset=utf-8")
+
+
+# ---------------------------------------------------------------------------
+# Admin page + static assets (Flask fallback for local development; Nginx in production)
+# ---------------------------------------------------------------------------
+@app.get("/admin")
+@app.get("/admin/")
+def admin_page():
+    return render_template("admin.html", doctor_name=DOCTOR_NAME)
+
+
+@app.get("/admin-assets/<path:filename>")
+def admin_assets(filename: str):
+    return send_from_directory(os.path.join(BASE_DIR, "static"), filename, max_age=3600)
+
+
+@app.get("/favicon.ico")
+def favicon():
+    return send_from_directory(os.path.join(BASE_DIR, "static"), "favicon.svg", mimetype="image/svg+xml", max_age=86400)
+
+
+# ---------------------------------------------------------------------------
+# Authentication
+# ---------------------------------------------------------------------------
+def _too_many_attempts(conn: sqlite3.Connection, ip: str) -> bool:
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=LOGIN_WINDOW_MINUTES)).replace(microsecond=0).isoformat()
+    conn.execute("DELETE FROM login_attempts WHERE attempted_at < ?", (cutoff,))
+    row = conn.execute("SELECT COUNT(*) AS c FROM login_attempts WHERE ip = ?", (ip,)).fetchone()
+    conn.commit()
+    return int(row["c"]) >= MAX_LOGIN_ATTEMPTS
+
+
+def _record_failure(conn: sqlite3.Connection, ip: str) -> None:
+    conn.execute("INSERT INTO login_attempts (ip, attempted_at) VALUES (?, ?)", (ip, db.now_utc()))
+    conn.commit()
+
+
+@app.post("/api/admin/login")
+def login():
+    data = json_body()
+    username = clean(data.get("username"), 64)
+    password = str(data.get("password") or "")[:256]
+    ip = client_ip()
+    conn = db.connect()
+    try:
+        if _too_many_attempts(conn, ip):
+            return api_error(f"محاولات دخول كثيرة. حاول مرة أخرى بعد {LOGIN_WINDOW_MINUTES} دقيقة.", 429)
+        user = conn.execute("SELECT * FROM admin_users WHERE username = ?", (username,)).fetchone()
+        ok = bool(user) and check_password_hash(user["password_hash"], password)
+        if not ok:
+            _record_failure(conn, ip)
+            return api_error("اسم المستخدم أو كلمة المرور غير صحيحة.", 401)
+        conn.execute("DELETE FROM login_attempts WHERE ip = ?", (ip,))
+        conn.commit()
+        session.clear()
+        session.permanent = True
+        session["uid"] = int(user["id"])
+        session["pwv"] = int(user["password_version"])
+        session["csrf"] = secrets.token_urlsafe(32)
+        return jsonify({"ok": True, "username": user["username"], "csrf": session["csrf"], "doctor_name": DOCTOR_NAME})
+    finally:
+        conn.close()
+
+
+@app.post("/api/admin/logout")
+@admin_required
+def logout():
+    session.clear()
+    return jsonify({"ok": True})
+
+
+@app.get("/api/admin/me")
+def me():
+    uid = session.get("uid")
+    pwv = session.get("pwv")
+    if not uid or pwv is None:
+        return jsonify({"authenticated": False}), 200
+    conn = db.connect()
+    try:
+        user = conn.execute("SELECT * FROM admin_users WHERE id = ?", (uid,)).fetchone()
+    finally:
+        conn.close()
+    if not user or int(user["password_version"]) != int(pwv):
+        session.clear()
+        return jsonify({"authenticated": False}), 200
+    if not session.get("csrf"):
+        session["csrf"] = secrets.token_urlsafe(32)
+    return jsonify({
+        "authenticated": True,
+        "username": user["username"],
+        "csrf": session["csrf"],
+        "doctor_name": DOCTOR_NAME,
+        "share_expiry_days": SHARE_EXPIRY_DAYS,
+    })
+
+
+@app.post("/api/admin/change-password")
+@admin_required
+def change_password():
+    data = json_body()
+    current = str(data.get("current_password") or "")
+    new = str(data.get("new_password") or "")
+    if not check_password_hash(g.admin["password_hash"], current):
+        return api_error("كلمة المرور الحالية غير صحيحة.", 400)
+    if len(new) < 8:
+        return api_error("كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل.", 400)
+    if len(new) > 128:
+        return api_error("كلمة المرور طويلة جداً.", 400)
+    if new == current:
+        return api_error("اختر كلمة مرور جديدة مختلفة عن الحالية.", 400)
+    conn = db.connect()
+    try:
+        conn.execute(
+            "UPDATE admin_users SET password_hash = ?, password_version = password_version + 1, updated_at = ? WHERE id = ?",
+            (generate_password_hash(new, method="pbkdf2:sha256:600000"), db.now_utc(), g.admin["id"]),
+        )
+        conn.commit()
+        row = conn.execute("SELECT password_version FROM admin_users WHERE id = ?", (g.admin["id"],)).fetchone()
+    finally:
+        conn.close()
+    session["pwv"] = int(row["password_version"])
+    session["csrf"] = secrets.token_urlsafe(32)
+    return jsonify({"ok": True, "message": "تم تغيير كلمة المرور بنجاح.", "csrf": session["csrf"]})
+
+
+# ---------------------------------------------------------------------------
+# Patients
+# ---------------------------------------------------------------------------
+def _validate_patient_payload(data: dict[str, Any], *, partial: bool = False) -> tuple[dict[str, Any], str | None]:
+    out: dict[str, Any] = {}
+    fields = {
+        "full_name": 120, "phone": 40, "gender": 10, "birth_date": 10,
+        "address": 300, "allergies": 1000, "medical_notes": 3000, "dental_notes": 3000,
+    }
+    for key, limit in fields.items():
+        if key in data or not partial:
+            out[key] = clean(data.get(key), limit)
+    if "full_name" in out and len(out["full_name"]) < 2:
+        return out, "يرجى إدخال اسم المريض الكامل."
+    if "phone" in out:
+        if not out["phone"] or not db.normalize_phone(out["phone"]):
+            return out, "يرجى إدخال رقم هاتف صحيح مع رمز الدولة (مثال: +963 932 480 595)."
+        out["phone"] = db.pretty_phone(out["phone"])
+    if "gender" in out and out["gender"] not in ("", "male", "female"):
+        return out, "قيمة الجنس غير صحيحة."
+    if "birth_date" in out and out["birth_date"] and not is_valid_date(out["birth_date"]):
+        return out, "تاريخ الميلاد غير صحيح."
+    return out, None
+
+
+@app.get("/api/admin/patients")
+@admin_required
+def list_patients():
+    q = clean(request.args.get("q"), 80)
+    conn = db.connect()
+    try:
+        sql = """
+            SELECT p.*,
+              (SELECT MAX(a.date) FROM appointments a WHERE a.patient_id = p.id) AS last_visit,
+              (SELECT COUNT(*) FROM appointments a WHERE a.patient_id = p.id) AS appointments_count,
+              (SELECT COUNT(*) FROM reports r WHERE r.patient_id = p.id) AS reports_count
+            FROM patients p
+        """
+        params: list[Any] = []
+        if q:
+            like = f"%{q}%"
+            digits = db.normalize_phone(q) or re.sub(r"\D", "", q)
+            sql += " WHERE p.full_name LIKE ? OR p.phone LIKE ? OR p.phone_norm LIKE ? OR p.code LIKE ?"
+            params = [like, like, f"%{digits}%", like]
+        sql += " ORDER BY p.updated_at DESC, p.id DESC LIMIT 300"
+        rows = db.rows_to_list(conn.execute(sql, params).fetchall())
+        return jsonify({"patients": rows})
+    finally:
+        conn.close()
+
+
+@app.post("/api/admin/patients")
+@admin_required
+def create_patient():
+    data, error = _validate_patient_payload(json_body())
+    if error:
+        return api_error(error)
+    conn = db.connect()
+    try:
+        patient = db.create_patient(conn, data)
+        return jsonify({"patient": patient}), 201
+    finally:
+        conn.close()
+
+
+@app.get("/api/admin/patients/<int:patient_id>")
+@admin_required
+def get_patient(patient_id: int):
+    conn = db.connect()
+    try:
+        patient = conn.execute("SELECT * FROM patients WHERE id = ?", (patient_id,)).fetchone()
+        if not patient:
+            return api_error("المريض غير موجود.", 404)
+        appointments = db.rows_to_list(conn.execute(
+            """SELECT a.*, (SELECT COUNT(*) FROM reports r WHERE r.appointment_id = a.id) AS reports_count
+               FROM appointments a WHERE a.patient_id = ? ORDER BY a.date DESC, a.id DESC LIMIT 100""",
+            (patient_id,),
+        ).fetchall())
+        reports = db.rows_to_list(conn.execute(
+            """SELECT r.id, r.patient_id, r.appointment_id, r.title, r.visit_date, r.created_at, r.updated_at,
+                      r.share_expires_at,
+                      CASE WHEN r.share_token IS NOT NULL AND r.share_expires_at > ? THEN 1 ELSE 0 END AS share_active
+               FROM reports r WHERE r.patient_id = ? ORDER BY r.visit_date DESC, r.id DESC""",
+            (db.now_utc(), patient_id),
+        ).fetchall())
+        return jsonify({"patient": dict(patient), "appointments": appointments, "reports": reports})
+    finally:
+        conn.close()
+
+
+@app.patch("/api/admin/patients/<int:patient_id>")
+@admin_required
+def update_patient(patient_id: int):
+    data, error = _validate_patient_payload(json_body(), partial=True)
+    if error:
+        return api_error(error)
+    conn = db.connect()
+    try:
+        patient = conn.execute("SELECT * FROM patients WHERE id = ?", (patient_id,)).fetchone()
+        if not patient:
+            return api_error("المريض غير موجود.", 404)
+        if not data:
+            return api_error("لا توجد بيانات للتحديث.")
+        if "phone" in data:
+            data["phone_norm"] = db.normalize_phone(data["phone"])
+        data["updated_at"] = db.now_utc()
+        cols = ", ".join(f"{k} = ?" for k in data.keys())
+        conn.execute(f"UPDATE patients SET {cols} WHERE id = ?", [*data.values(), patient_id])
+        conn.commit()
+        updated = conn.execute("SELECT * FROM patients WHERE id = ?", (patient_id,)).fetchone()
+        return jsonify({"patient": dict(updated)})
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Appointments
+# ---------------------------------------------------------------------------
+APPT_SELECT = """
+    SELECT a.*,
+           COALESCE(NULLIF(p.full_name, ''), a.patient_name) AS display_name,
+           COALESCE(NULLIF(p.phone, ''), a.phone) AS display_phone,
+           COALESCE(p.code, '') AS patient_code,
+           (SELECT COUNT(*) FROM reports r WHERE r.appointment_id = a.id) AS reports_count
+    FROM appointments a
+    LEFT JOIN patients p ON p.id = a.patient_id
+"""
+
+
+def _fetch_appointment(conn: sqlite3.Connection, appt_id: int) -> dict[str, Any] | None:
+    row = conn.execute(APPT_SELECT + " WHERE a.id = ?", (appt_id,)).fetchone()
+    return dict(row) if row else None
+
+
+@app.get("/api/admin/appointments")
+@admin_required
+def list_appointments():
+    flt = clean(request.args.get("filter") or "all", 20)
+    q = clean(request.args.get("q"), 80)
+    date_filter = clean(request.args.get("date"), 10)
+    today = db.today_clinic()
+    conn = db.connect()
+    try:
+        sql = APPT_SELECT
+        where: list[str] = []
+        params: list[Any] = []
+        order = " ORDER BY a.date DESC, a.id DESC"
+        if flt == "today":
+            where.append("a.date = ?")
+            params.append(today)
+            order = " ORDER BY a.id ASC"
+        elif flt == "upcoming":
+            where.append("a.date >= ? AND a.status IN ('pending','confirmed')")
+            params.append(today)
+            order = " ORDER BY a.date ASC, a.id ASC"
+        elif flt in db.APPOINTMENT_STATUSES:
+            where.append("a.status = ?")
+            params.append(flt)
+            order = " ORDER BY a.date DESC, a.id DESC"
+        if is_valid_date(date_filter):
+            where.append("a.date = ?")
+            params.append(date_filter)
+        if q:
+            like = f"%{q}%"
+            digits = db.normalize_phone(q) or re.sub(r"\D", "", q)
+            where.append("(COALESCE(p.full_name, a.patient_name) LIKE ? OR COALESCE(p.phone, a.phone) LIKE ? OR p.phone_norm LIKE ? OR p.code LIKE ? OR a.service LIKE ?)")
+            params += [like, like, f"%{digits}%", like, like]
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        sql += order + " LIMIT 400"
+        rows = db.rows_to_list(conn.execute(sql, params).fetchall())
+        return jsonify({"appointments": rows, "today": today})
+    finally:
+        conn.close()
+
+
+@app.post("/api/admin/appointments")
+@admin_required
+def create_appointment_admin():
+    data = json_body()
+    service = clean(data.get("service"), 140)
+    date_value = clean(data.get("date"), 10)
+    time_value = clean(data.get("time"), 60)
+    notes = clean(data.get("notes"), 1500)
+    status = clean(data.get("status") or "confirmed", 20)
+    if service not in DEFAULT_SERVICES:
+        service = clean(service, 100) or DEFAULT_SERVICES[0]
+    if not is_valid_date(date_value):
+        return api_error("يرجى اختيار تاريخ صحيح للموعد.")
+    if not time_value:
+        return api_error("يرجى تحديد وقت الموعد.")
+    if status not in db.APPOINTMENT_STATUSES:
+        return api_error("حالة الموعد غير صحيحة.")
+    conn = db.connect()
+    try:
+        patient_id = data.get("patient_id")
+        if patient_id:
+            try:
+                patient = conn.execute("SELECT * FROM patients WHERE id = ?", (int(patient_id),)).fetchone()
+            except (TypeError, ValueError):
+                patient = None
+            if not patient:
+                return api_error("المريض المحدد غير موجود.", 404)
+            pid = int(patient["id"])
+            patient_name, phone = patient["full_name"], patient["phone"]
+        else:
+            patient_name = clean(data.get("patient_name"), 120)
+            phone_raw = clean(data.get("phone"), 40)
+            if len(patient_name) < 2:
+                return api_error("يرجى إدخال اسم المريض.")
+            if not db.normalize_phone(phone_raw):
+                return api_error("يرجى إدخال رقم هاتف صحيح مع رمز الدولة.")
+            phone = db.pretty_phone(phone_raw)
+            pid = db.find_or_create_patient(conn, patient_name, phone)
+        appt_id = db.create_appointment(
+            conn, patient_id=pid, patient_name=patient_name, phone=phone, service=service,
+            date=date_value, time=time_value, notes=notes, status=status, source="admin",
+        )
+        return jsonify({"appointment": _fetch_appointment(conn, appt_id)}), 201
+    finally:
+        conn.close()
+
+
+@app.patch("/api/admin/appointments/<int:appt_id>")
+@admin_required
+def update_appointment(appt_id: int):
+    data = json_body()
+    conn = db.connect()
+    try:
+        row = conn.execute("SELECT * FROM appointments WHERE id = ?", (appt_id,)).fetchone()
+        if not row:
+            return api_error("الموعد غير موجود.", 404)
+        updates: dict[str, Any] = {}
+        if "service" in data:
+            service = clean(data.get("service"), 140)
+            if not service:
+                return api_error("يرجى تحديد الخدمة.")
+            updates["service"] = service
+        if "date" in data:
+            date_value = clean(data.get("date"), 10)
+            if not is_valid_date(date_value):
+                return api_error("تاريخ الموعد غير صحيح.")
+            updates["date"] = date_value
+        if "time" in data:
+            time_value = clean(data.get("time"), 60)
+            if not time_value:
+                return api_error("يرجى تحديد وقت الموعد.")
+            updates["time"] = time_value
+        if "notes" in data:
+            updates["notes"] = clean(data.get("notes"), 1500)
+        if "status" in data:
+            status = clean(data.get("status"), 20)
+            if status not in db.APPOINTMENT_STATUSES:
+                return api_error("حالة الموعد غير صحيحة.")
+            updates["status"] = status
+        if not updates:
+            return api_error("لا توجد تغييرات لحفظها.")
+        updates["updated_at"] = db.now_utc()
+        cols = ", ".join(f"{k} = ?" for k in updates.keys())
+        conn.execute(f"UPDATE appointments SET {cols} WHERE id = ?", [*updates.values(), appt_id])
+        conn.commit()
+        return jsonify({"appointment": _fetch_appointment(conn, appt_id)})
+    finally:
+        conn.close()
+
+
+@app.get("/api/admin/dashboard")
+@admin_required
+def dashboard():
+    today = db.today_clinic()
+    month = today[:7]
+    conn = db.connect()
+    try:
+        stats = {
+            "today_total": conn.execute("SELECT COUNT(*) AS c FROM appointments WHERE date = ? AND status != 'cancelled'", (today,)).fetchone()["c"],
+            "pending": conn.execute("SELECT COUNT(*) AS c FROM appointments WHERE status = 'pending'").fetchone()["c"],
+            "patients": conn.execute("SELECT COUNT(*) AS c FROM patients").fetchone()["c"],
+            "reports_month": conn.execute("SELECT COUNT(*) AS c FROM reports WHERE substr(visit_date, 1, 7) = ?", (month,)).fetchone()["c"],
+        }
+        today_rows = db.rows_to_list(conn.execute(
+            APPT_SELECT + " WHERE a.date = ? ORDER BY a.id ASC", (today,)
+        ).fetchall())
+        upcoming_rows = db.rows_to_list(conn.execute(
+            APPT_SELECT + " WHERE a.date > ? AND a.status IN ('pending','confirmed') ORDER BY a.date ASC, a.id ASC LIMIT 6",
+            (today,),
+        ).fetchall())
+        recent_patients = db.rows_to_list(conn.execute(
+            "SELECT id, code, full_name, phone, created_at FROM patients ORDER BY id DESC LIMIT 5"
+        ).fetchall())
+        return jsonify({"today": today, "stats": stats, "today_appointments": today_rows, "upcoming": upcoming_rows, "recent_patients": recent_patients})
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Public website booking endpoint (from the static site form)
+# ---------------------------------------------------------------------------
+@app.post("/api/bookings")
+def public_booking():
+    data = json_body()
+    name = clean(data.get("name"), 120)
+    phone_raw = clean(data.get("phone"), 40)
+    service = clean(data.get("service"), 140)
+    date_value = clean(data.get("date"), 10)
+    time_value = clean(data.get("time"), 80)
+    notes = clean(data.get("notes"), 1200)
+    ref = clean(data.get("ref"), 40)
+    if ref and not re.fullmatch(r"[A-Za-z0-9\-]{4,40}", ref):
+        ref = ""
+    if len(name) < 2 or not service or not is_valid_date(date_value) or not time_value:
+        return api_error("بيانات الحجز غير مكتملة.", 400)
+    today = datetime.strptime(db.today_clinic(), "%Y-%m-%d").date()
+    try:
+        req_date = datetime.strptime(date_value, "%Y-%m-%d").date()
+    except ValueError:
+        return api_error("تاريخ الحجز غير صحيح.", 400)
+    if req_date < today or (req_date - today).days > 120:
+        return api_error("تاريخ الحجز غير متاح.", 400)
+    phone = db.pretty_phone(phone_raw)
+    if not db.normalize_phone(phone_raw):
+        return api_error("رقم الهاتف غير صحيح.", 400)
+    conn = db.connect()
+    try:
+        if ref:
+            existing = conn.execute("SELECT id FROM appointments WHERE source_ref = ?", (ref,)).fetchone()
+            if existing:
+                return jsonify({"ok": True, "duplicate": True}), 200
+        pid = db.find_or_create_patient(conn, name, phone)
+        try:
+            db.create_appointment(
+                conn, patient_id=pid, patient_name=name, phone=phone, service=service, date=date_value,
+                time=time_value, notes=notes, status="pending", source="website", source_ref=ref or None,
+            )
+        except sqlite3.IntegrityError:
+            return jsonify({"ok": True, "duplicate": True}), 200
+        return jsonify({"ok": True}), 201
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Reports + PDF sharing
+# ---------------------------------------------------------------------------
+REPORT_FIELDS = {
+    "title": 140, "visit_date": 10, "complaint": 4000, "diagnosis": 4000,
+    "treatment": 5000, "medications": 4000, "follow_up": 1500, "notes": 3000,
+}
+
+
+def _report_select() -> str:
+    return """
+        SELECT r.*, p.full_name, p.code AS patient_code, p.phone AS patient_phone, p.gender, p.birth_date, p.address,
+               p.allergies, p.medical_notes, p.dental_notes,
+               CASE WHEN r.share_token IS NOT NULL AND r.share_expires_at > ? THEN 1 ELSE 0 END AS share_active
+        FROM reports r
+        JOIN patients p ON p.id = r.patient_id
+    """
+
+
+def _get_report(conn: sqlite3.Connection, report_id: int) -> dict[str, Any] | None:
+    row = conn.execute(_report_select() + " WHERE r.id = ?", (db.now_utc(), report_id)).fetchone()
+    return dict(row) if row else None
+
+
+def _validate_report_payload(data: dict[str, Any], *, partial: bool) -> tuple[dict[str, Any], str | None]:
+    out: dict[str, Any] = {}
+    for key, limit in REPORT_FIELDS.items():
+        if key in data or not partial:
+            out[key] = clean(data.get(key), limit)
+    if "title" in out and not out["title"]:
+        out["title"] = "تقرير طبي"
+    if "visit_date" in out:
+        if not out["visit_date"]:
+            out["visit_date"] = db.today_clinic()
+        if not is_valid_date(out["visit_date"]):
+            return out, "تاريخ الزيارة غير صحيح."
+    return out, None
+
+
+@app.get("/api/admin/reports")
+@admin_required
+def list_reports():
+    q = clean(request.args.get("q"), 80)
+    patient_id = request.args.get("patient_id", type=int)
+    conn = db.connect()
+    try:
+        sql = """
+            SELECT r.id, r.patient_id, r.appointment_id, r.title, r.visit_date, r.created_at, r.updated_at,
+                   r.share_expires_at,
+                   CASE WHEN r.share_token IS NOT NULL AND r.share_expires_at > ? THEN 1 ELSE 0 END AS share_active,
+                   p.full_name, p.code AS patient_code, p.phone AS patient_phone
+            FROM reports r JOIN patients p ON p.id = r.patient_id
+        """
+        where: list[str] = []
+        params: list[Any] = [db.now_utc()]
+        if patient_id:
+            where.append("r.patient_id = ?")
+            params.append(patient_id)
+        if q:
+            like = f"%{q}%"
+            where.append("(p.full_name LIKE ? OR p.code LIKE ? OR r.title LIKE ? OR r.visit_date LIKE ? OR r.diagnosis LIKE ?)")
+            params += [like, like, like, like, like]
+        if where:
+            sql += " WHERE " + " AND ".join(where)
+        sql += " ORDER BY r.visit_date DESC, r.id DESC LIMIT 300"
+        rows = db.rows_to_list(conn.execute(sql, params).fetchall())
+        return jsonify({"reports": rows})
+    finally:
+        conn.close()
+
+
+@app.post("/api/admin/reports")
+@admin_required
+def create_report():
+    data = json_body()
+    patient_id = data.get("patient_id")
+    try:
+        patient_id = int(patient_id)
+    except (TypeError, ValueError):
+        return api_error("يرجى اختيار المريض.")
+    payload, error = _validate_report_payload(data, partial=False)
+    if error:
+        return api_error(error)
+    conn = db.connect()
+    try:
+        patient = conn.execute("SELECT id FROM patients WHERE id = ?", (patient_id,)).fetchone()
+        if not patient:
+            return api_error("المريض غير موجود.", 404)
+        appt_id = data.get("appointment_id")
+        if appt_id:
+            try:
+                appt_id = int(appt_id)
+            except (TypeError, ValueError):
+                appt_id = None
+            if appt_id and not conn.execute("SELECT id FROM appointments WHERE id = ? AND patient_id = ?", (appt_id, patient_id)).fetchone():
+                appt_id = None
+        else:
+            appt_id = None
+        now = db.now_utc()
+        cur = conn.execute(
+            """INSERT INTO reports (patient_id, appointment_id, title, visit_date, complaint, diagnosis, treatment,
+                                    medications, follow_up, notes, doctor_name, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (patient_id, appt_id, payload["title"], payload["visit_date"], payload["complaint"], payload["diagnosis"],
+             payload["treatment"], payload["medications"], payload["follow_up"], payload["notes"], DOCTOR_NAME, now, now),
+        )
+        conn.commit()
+        report = _get_report(conn, int(cur.lastrowid))
+        return jsonify({"report": report}), 201
+    finally:
+        conn.close()
+
+
+@app.get("/api/admin/reports/<int:report_id>")
+@admin_required
+def get_report(report_id: int):
+    conn = db.connect()
+    try:
+        report = _get_report(conn, report_id)
+        if not report:
+            return api_error("التقرير غير موجود.", 404)
+        report["share_url"] = f"{base_url()}/r/{report['share_token']}" if report.get("share_active") and report.get("share_token") else ""
+        return jsonify({"report": report})
+    finally:
+        conn.close()
+
+
+@app.patch("/api/admin/reports/<int:report_id>")
+@admin_required
+def update_report(report_id: int):
+    data = json_body()
+    payload, error = _validate_report_payload(data, partial=True)
+    if error:
+        return api_error(error)
+    conn = db.connect()
+    try:
+        if not conn.execute("SELECT id FROM reports WHERE id = ?", (report_id,)).fetchone():
+            return api_error("التقرير غير موجود.", 404)
+        if not payload:
+            return api_error("لا توجد تغييرات لحفظها.")
+        payload["updated_at"] = db.now_utc()
+        cols = ", ".join(f"{k} = ?" for k in payload.keys())
+        conn.execute(f"UPDATE reports SET {cols} WHERE id = ?", [*payload.values(), report_id])
+        conn.commit()
+        report = _get_report(conn, report_id)
+        if report:
+            report["share_url"] = f"{base_url()}/r/{report['share_token']}" if report.get("share_active") and report.get("share_token") else ""
+        return jsonify({"report": report})
+    finally:
+        conn.close()
+
+
+@app.delete("/api/admin/reports/<int:report_id>")
+@admin_required
+def delete_report(report_id: int):
+    conn = db.connect()
+    try:
+        cur = conn.execute("DELETE FROM reports WHERE id = ?", (report_id,))
+        conn.commit()
+        if cur.rowcount == 0:
+            return api_error("التقرير غير موجود.", 404)
+        return jsonify({"ok": True})
+    finally:
+        conn.close()
+
+
+@app.post("/api/admin/reports/<int:report_id>/share")
+@admin_required
+def share_report(report_id: int):
+    data = json_body()
+    regenerate = bool(data.get("regenerate"))
+    try:
+        days = int(data.get("days") or SHARE_EXPIRY_DAYS)
+    except (TypeError, ValueError):
+        days = SHARE_EXPIRY_DAYS
+    days = max(1, min(60, days))
+    conn = db.connect()
+    try:
+        report = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
+        if not report:
+            return api_error("التقرير غير موجود.", 404)
+        now_iso = db.now_utc()
+        valid = bool(report["share_token"]) and bool(report["share_expires_at"]) and report["share_expires_at"] > now_iso
+        token = report["share_token"]
+        expires = report["share_expires_at"]
+        if regenerate or not valid:
+            token = secrets.token_urlsafe(32)
+            expires = db.add_days_iso(days)
+            conn.execute("UPDATE reports SET share_token = ?, share_expires_at = ?, updated_at = ? WHERE id = ?",
+                         (token, expires, now_iso, report_id))
+            conn.commit()
+        return jsonify({"token": token, "share_url": f"{base_url()}/r/{token}", "expires_at": expires,
+                        "share_expiry_days": SHARE_EXPIRY_DAYS})
+    finally:
+        conn.close()
+
+
+@app.post("/api/admin/reports/<int:report_id>/revoke-share")
+@admin_required
+def revoke_report_share(report_id: int):
+    conn = db.connect()
+    try:
+        cur = conn.execute("UPDATE reports SET share_token = NULL, share_expires_at = NULL, updated_at = ? WHERE id = ?",
+                           (db.now_utc(), report_id))
+        conn.commit()
+        if cur.rowcount == 0:
+            return api_error("التقرير غير موجود.", 404)
+        return jsonify({"ok": True})
+    finally:
+        conn.close()
+
+
+def _report_for_pdf(conn: sqlite3.Connection, where_sql: str, params: tuple[Any, ...]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    row = conn.execute(_report_select() + " " + where_sql, (db.now_utc(), *params)).fetchone()
+    if not row:
+        return None, None
+    report = dict(row)
+    patient = {
+        "id": report.pop("patient_id"),
+        "full_name": report.pop("full_name"), "code": report.pop("patient_code"),
+        "phone": report.pop("patient_phone"), "gender": report.pop("gender"),
+        "birth_date": report.pop("birth_date"), "address": report.pop("address"),
+        "allergies": report.pop("allergies"), "medical_notes": report.pop("medical_notes"),
+        "dental_notes": report.pop("dental_notes"),
+    }
+    return report, patient
+
+
+def _pdf_response(report: dict[str, Any], patient: dict[str, Any], *, as_attachment: bool) -> Response:
+    pdf_bytes = build_report_pdf(report, patient)
+    filename = f"report-{patient.get('code') or 'patient'}-{report.get('visit_date') or 'visit'}.pdf"
+    resp = send_file(io.BytesIO(pdf_bytes), mimetype="application/pdf", as_attachment=as_attachment, download_name=filename, max_age=0)
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    resp.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
+    return resp
+
+
+@app.get("/api/admin/reports/<int:report_id>/pdf")
+@admin_required
+def report_pdf(report_id: int):
+    conn = db.connect()
+    try:
+        report, patient = _report_for_pdf(conn, "WHERE r.id = ?", (report_id,))
+        if not report or not patient:
+            return api_error("التقرير غير موجود.", 404)
+        return _pdf_response(report, patient, as_attachment=request.args.get("download") == "1")
+    finally:
+        conn.close()
+
+
+@app.get("/r/<token>")
+def shared_report_pdf(token: str):
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{20,80}", token or ""):
+        return Response("الرابط غير صالح أو انتهت صلاحيته.", status=404, mimetype="text/plain; charset=utf-8")
+    conn = db.connect()
+    try:
+        report, patient = _report_for_pdf(conn, "WHERE r.share_token = ?", (token,))
+        if not report or not patient:
+            return Response("الرابط غير صالح أو انتهت صلاحيته.", status=404, mimetype="text/plain; charset=utf-8")
+        expires = parse_iso_utc(report.get("share_expires_at"))
+        if not expires or expires <= datetime.now(timezone.utc):
+            return Response("انتهت صلاحية رابط التقرير. يرجى التواصل مع العيادة للحصول على رابط جديد.", status=410, mimetype="text/plain; charset=utf-8")
+        return _pdf_response(report, patient, as_attachment=False)
+    finally:
+        conn.close()
+
+
+@app.get("/api/health")
+def api_health():
+    try:
+        conn = db.connect()
+        conn.execute("SELECT 1").fetchone()
+        conn.close()
+        return jsonify({"ok": True})
+    except Exception:
+        return jsonify({"ok": False}), 500
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT") or 8001)
+    app.run(host="127.0.0.1", port=port, debug=False)

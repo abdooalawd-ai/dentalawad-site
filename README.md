@@ -48,11 +48,21 @@ python3 -m http.server 8000
 │   ├── apple-touch-icon.png
 │   ├── icon-192.png
 │   └── icon-512.png
+├── backend/                    # خادم لوحة الإدارة (Flask + SQLite + ReportLab)
+│   ├── app.py                  # API + جلسات + توليد PDF + روابط المشاركة
+│   ├── db.py                   # مخطط قاعدة البيانات + دوال مساعدة
+│   ├── pdf_report.py           # توليد تقرير PDF عربي احترافي
+│   ├── templates/admin.html    # واجهة لوحة الإدارة
+│   ├── static/                 # أصول اللوحة (CSS/JS/خطوط/شعار)
+│   ├── fonts/                  # خطوط TTF لتوليد PDF
+│   ├── requirements.txt
+│   ├── supervisord.conf        # تشغيل Gunicorn + Nginx معاً
+│   └── ...
 ├── robots.txt
 ├── sitemap.xml                 # رابطا اللغتين + hreflang
 ├── site.webmanifest
-├── Dockerfile                  # صورة Nginx جاهزة للنشر عبر Coolify
-├── nginx.conf                  # ضغط gzip + ترويسات أمان + كاش للأصول
+├── Dockerfile                  # صورة موحّدة: Nginx للموقع + Gunicorn للوحة الإدارة
+├── nginx.conf                  # الموقع الساكن + وكيل عكسي لـ /admin و/api و/r
 ├── .dockerignore
 └── README.md
 ```
@@ -178,9 +188,66 @@ function doPost(e) {
 
 > الإرسال يتم بـ `mode: 'no-cors'` وبصيغة `text/plain` لتفادي مشاكل CORS، لذلك لن يظهر رد السكربت في المتصفح، لكن الطلب يُسجَّل في الجدول. الحجز عبر واتساب يبقى يعمل كما هو.
 
+### وصول الحجز إلى لوحة الإدارة
+
+كل طلب حجز من الموقع (بالعربية أو الإنجليزية) يُرسل أيضاً إلى `POST /api/bookings`، فيُنشأ **موعد بحالة «بانتظار التأكيد»** ويظهر في لوحة الإدارة مع وسم «عبر الموقع». إذا كان هاتف المريض مسجلاً مسبقاً يُربط الموعد بملفه تلقائياً. الحجز عبر واتساب يبقى الوسيلة الأساسية للتأكيد، وإذا تعطّل الخادم مؤقتاً يفشل الإرسال بصمت دون تعطيل الحجز.
+
 ---
 
-## 6) SEO — ما الموجود وكيف تكمل؟
+## 6) لوحة إدارة العيادة (Admin)
+
+لوحة بسيطة ومتجاوبة بالعربية (RTL) مخصّصة للطبيب لإدارة المرضى والمواعيد والتقارير الطبية.
+
+- **الرابط:** `https://dentalawad.com/admin` (غير مفهرسة في محركات البحث).
+- **الدخول:** اسم مستخدم وكلمة مرور، مع جلسة آمنة (`HttpOnly` + `Secure` + `SameSite=Lax`) ورموز حماية CSRF وحدّ لمحاولات الدخول الخاطئة.
+- **الرئيسية:** إحصائيات سريعة (مواعيد اليوم، بانتظار التأكيد، عدد المرضى، تقارير الشهر) + مواعيد اليوم والقادمة وأحدث المرضى.
+- **المواعيد:** تصفية (اليوم / القادمة / بانتظار التأكيد / مؤكد / مكتمل / ملغي / الكل) + بحث + إضافة وتعديل + تأكيد/إكمال/إلغاء بضغطة + إنشاء تقرير من الموعد.
+- **المرضى:** بحث بالاسم/الهاتف/رقم الملف + ملف كامل (الحساسية، الأمراض المزمنة، الملاحظات السنّية) + مواعيده وتقاريره + إضافة/تعديل.
+- **التقارير:** إنشاء تقرير طبي (الشكوى، التشخيص، العلاج، الأدوية، المراجعة) وتوليده **PDF عربي احترافي** بترويسة العيادة والشعار، ثم مشاركته مع المريض:
+  - رابط مشاركة مؤقت `/r/<token>` (صالح 14 يوماً افتراضياً) قابل للتجديد أو الإلغاء.
+  - زر واتساب برسالة جاهزة، نسخ الرابط، أو مشاركة ملف PDF مباشرة من الجوال (Web Share).
+  - زر عرض/تحميل PDF أيضاً من داخل اللوحة.
+
+### متغيرات البيئة
+
+|المتغير|الوصف|الافتراضي|
+|---|---|---|
+|`SECRET_KEY`|مفتاح تشفير جلسات Flask — **إلزامي في الإنتاج** بقيمة عشوائية طويلة|مفتاح مؤقت لكل تشغيل|
+|`ADMIN_USERNAME`|اسم مستخدم الطبيب (يُنشأ أول مرة فقط)|`doctor`|
+|`ADMIN_PASSWORD`|كلمة مرور الطبيب الأولية — تُستخدم **فقط** عند إنشاء الحساب أول مرة على قاعدة بيانات فارغة|بدون — لا يتفعّل الدخول|
+|`DATA_DIR`|مجلد قاعدة البيانات وملفات SQLite|`backend/data`|
+|`SESSION_COOKIE_SECURE`|تفعيل الكوكي الآمن (يتطلب HTTPS)|`1`|
+|`SHARE_EXPIRY_DAYS`|مدة صلاحية رابط مشاركة التقرير بالأيام (1–60)|`14`|
+|`PUBLIC_BASE_URL`|الرابط العام المستخدم في روابط المشاركة|رابط الطلب الحالي|
+|`DOCTOR_NAME`|اسم الطبيب في التقرير واللوحة|د. عبدالله عبد الحكيم العوض|
+
+> **مهم:** بعد أول تشغيل، غيّر كلمة المرور من زر «كلمة المرور» داخل اللوحة. تغيير `ADMIN_PASSWORD` لاحقاً في متغيرات البيئة **لا يغيّر** كلمة المرور المحفوظة في قاعدة البيانات؛ التغيير يتم من داخل اللوحة (وسيؤدي إلى تسجيل الخروج من الجلسات الأخرى).
+
+### الحفظ والنسخ الاحتياطي
+
+- تُحفظ البيانات في ملف SQLite داخل `DATA_DIR` (`clinic.db` مع وضع WAL). في Coolify يجب تركيب **Persistent Storage** على `/app/data` حتى لا تُفقد البيانات عند إعادة النشر.
+- للنسخ الاحتياطي دورهياً: أوقف الحاوية مؤقتاً وانسخ `clinic.db` (وأي ملفات `-wal` / `-shm`)، أو استخدم:
+  ```bash
+  sqlite3 /app/data/clinic.db ".backup '/app/data/backup-$(date +%F).db'"
+  ```
+- الأسرار (كلمة المرور، `SECRET_KEY`) تُضبط كمتغيرات بيئة في لوحة Coolify ولا تُحفظ في المستودع.
+
+### التشغيل المحلي للوحة الإدارة
+
+```bash
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+DATA_DIR=./data SECRET_KEY=dev-secret ADMIN_USERNAME=doctor ADMIN_PASSWORD='TestPass123!' \
+  SESSION_COOKIE_SECURE=0 PUBLIC_BASE_URL=http://localhost:8001 \
+  gunicorn --bind 127.0.0.1:8001 app:app
+```
+
+ثم افتح `http://localhost:8001/admin`. لتشغيل الموقع واللوحة معاً محلياً كما في الإنتاج استخدم صورة Docker (انظر القسم التالي).
+
+---
+
+## 7) SEO — ما الموجود وكيف تكمل؟
 
 ### الموجود في الصفحة
 
@@ -219,35 +286,35 @@ function doPost(e) {
 
 ---
 
-## 7) النشر
+## 8) النشر
 
-الموقع ثابت بالكامل، ويمكن رفعه على أي استضافة:
-
-- **Netlify / Cloudflare Pages:** اسحب المجلد أو اربطه بمستودع Git (لا يوجد أمر بناء).
-- **Vercel:** `vercel --prod` من داخل المجلد.
-- **GitHub Pages:** ارفع الملفات إلى فرع `gh-pages` أو فرع النشر.
-- **استضافة عادية (cPanel):** ارفع محتويات المجلد إلى `public_html`.
+الموقع العام صفحات ثابتة يمكن رفعها على أي استضافة (Netlify / Cloudflare Pages / GitHub Pages)، لكن **لوحة الإدارة تحتاج تشغيل الحاوية كاملة** (Nginx + Gunicorn + SQLite) لأنها تتضمن خادماً خلفياً. استخدم Docker / Coolify.
 
 ### النشر عبر Coolify (Dockerfile)
 
-المشروع يحتوي `Dockerfile` و`nginx.conf` جاهزين لـ Coolify (Nginx يخدم الموقع الساكن مع gzip وترويسات أمان وكاش للأصول):
+المشروع يحتوي `Dockerfile` و`nginx.conf` جاهزين لـ Coolify. الحاوية تشغّل Nginx (يخدم الموقع الساكن مع gzip وترويسات أمان وكاش للأصول + يمرّر `/admin` و`/api/` و`/r/` إلى Gunicorn) وGunicorn (تطبيق Flask للوحة الإدارة) معاً عبر Supervisor:
 
 1. ارفع المشروع إلى مستودع **GitHub / GitLab** (يفضل خاص).
 2. في Coolify: أنشئ Project ثم **New Resource → Application** واختر المستودع والفرع (`main`).
 3. اختر **Build Pack: Dockerfile** (أو اتركه Nixpacks ليكتشف الـ Dockerfile تلقائياً)، و**Port: 80**.
-4. أضف النطاقات: `https://dentalawad.com` و`https://www.dentalawad.com` (Coolify يصدر شهادة Let's Encrypt تلقائياً).
-5. Health check: `/` أو `/healthz`.
-6. اضغط **Deploy**، ثم أضف سجلات DNS (A للنطاق وwww إلى IP السيرفر) وفعّل إعادة التوجيه من `www` إلى النطاق الأساسي بما يطابق `canonical`.
-7. بعد كل `git push` أعد النشر من Coolify (أو فعّل Auto Deploy).
+4. أضف النطاقات: `https://dentalawad.com` و`https://www.dentalawad.com` (Coolify يصدر شهادة Let's Encrypt تلقائياً) وفعّل إعادة التوجيه من `www` إلى النطاق الأساسي.
+5. أضف **Persistent Storage** بمسار Mount Path: `/app/data` (لتخزين قاعدة بيانات SQLite بشكل دائم).
+6. أضف متغيرات البيئة: `SECRET_KEY` (عشوائي طويل)، `ADMIN_USERNAME=doctor`، `ADMIN_PASSWORD=<كلمة مرور قوية>`، `SESSION_COOKIE_SECURE=1`، `SHARE_EXPIRY_DAYS=14`، `PUBLIC_BASE_URL=https://dentalawad.com`.
+7. Health check: `/healthz`.
+8. اضغط **Deploy**، ثم حدّث سجلات DNS: `A @ → IP السيرفر` و`A www → IP السيرفر` (أزل سجلات الـ Parking إن وُجدت).
+9. بعد كل `git push` أعد النشر من Coolify (أو فعّل Auto Deploy). بعد أول دخول إلى `/admin` غيّر كلمة المرور من داخل اللوحة.
 
 للتجربة محلياً إن كان Docker يعمل:
 
 ```bash
 docker build -t dentalawad .
-docker run --rm -p 8080:80 dentalawad
+docker run --rm -p 8080:80 \
+  -e SECRET_KEY=dev-secret -e ADMIN_USERNAME=doctor -e ADMIN_PASSWORD='TestPass123!' \
+  -e SESSION_COOKIE_SECURE=0 -e PUBLIC_BASE_URL=http://localhost:8080 \
+  -v dentalawad-data:/app/data dentalawad
 ```
 
-ثم افتح `http://localhost:8080`.
+ثم افتح `http://localhost:8080` واللوحة على `http://localhost:8080/admin`.
 
 بعد النشر:
 - تأكد أن الموقع يعمل عبر HTTPS.
@@ -257,7 +324,7 @@ docker run --rm -p 8080:80 dentalawad
 
 ---
 
-## 8) تخصيص الهوية البصرية
+## 9) تخصيص الهوية البصرية
 
 الألوان والخطوط والظلال موجودة كمتغيرات CSS في أعلى `css/styles.css` داخل `:root`:
 
@@ -286,7 +353,7 @@ docker run --rm -p 8080:80 dentalawad
 
 ---
 
-## 9) اختبار سريع قبل الإطلاق
+## 10) اختبار سريع قبل الإطلاق
 
 - [ ] افتح الموقع على الجوال (أو وضع الجوال في المتصفح) وتأكد من عدم وجود تمرير أفقي.
 - [ ] جرّب حجزاً كاملاً بالعربية: خدمة → تاريخ وفترة → بيانات → إرسال؛ يجب أن يفتح واتساب برسالة تحتوي التفاصيل.

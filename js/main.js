@@ -713,6 +713,29 @@
       /* التخزين المحلي غير متاح — الحجز عبر واتساب يعمل بشكل طبيعي */
     }
 
+    // إرسال طلب الحجز إلى لوحة إدارة العيادة (يظهر في قسم المواعيد)
+    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+      try {
+        window.fetch('/api/bookings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          keepalive: true,
+          body: JSON.stringify({
+            ref: booking.id,
+            name: booking.name,
+            phone: booking.phoneIntl,
+            service: booking.serviceLabel,
+            date: booking.date,
+            time: `${booking.slotPeriod} — ${booking.slotTime}`,
+            notes: booking.notes,
+            lang: IS_EN ? 'en' : 'ar',
+          }),
+        }).catch(() => {});
+      } catch (error) {
+        /* الموقع الثابت بدون خادم: يبقى الحجز عبر واتساب يعمل */
+      }
+    }
+
     if (CLINIC.webhookUrl) {
       try {
         window.fetch(CLINIC.webhookUrl, {

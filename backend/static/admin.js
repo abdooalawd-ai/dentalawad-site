@@ -1,0 +1,1075 @@
+/* ==========================================================================
+   Clinic Admin — single-page dashboard (vanilla JS, no dependencies)
+   ========================================================================== */
+(() => {
+  'use strict';
+
+  const $ = (sel, ctx = document) => ctx.querySelector(sel);
+  const $$ = (sel, ctx = document) => Array.from(ctx.querySelectorAll(sel));
+
+  const SERVICES = [
+    'استشارة / فحص عام',
+    'زراعة الأسنان',
+    'تجميل الأسنان',
+    'قلع الأسنان وجراحة الفم',
+    'معالجة لبية وترميمية',
+    'التيجان والجسور',
+    'أسنان الأطفال',
+    'متابعة / مراجعة',
+  ];
+  const STATUS = {
+    pending: { label: 'بانتظار التأكيد', cls: 'pending' },
+    confirmed: { label: 'مؤكد', cls: 'confirmed' },
+    completed: { label: 'مكتمل', cls: 'completed' },
+    cancelled: { label: 'ملغي', cls: 'cancelled' },
+  };
+  const AR_LOCALE = 'ar-SY-u-nu-latn-ca-gregory';
+
+  const state = {
+    csrf: '',
+    username: '',
+    doctorName: 'د. عبدالله عبد الحكيم العوض',
+    shareExpiryDays: 14,
+    view: 'dashboard',
+    apptFilter: 'upcoming',
+    patients: [],
+    patientsLoaded: false,
+    dashboard: null,
+    patientDetail: null,
+    share: null,
+    confirmAction: null,
+    searchTimers: {},
+  };
+
+  /* ------------------------------------------------------------------ utils */
+  const esc = (value) => String(value ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+  const nl2br = (value) => esc(value).replace(/\r?\n/g, '<br>');
+
+  function parseDateParts(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+    if (!m) return null;
+    const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+    return { y, m: mo, d, date: new Date(y, mo - 1, d, 12, 0, 0) };
+  }
+
+  function fmtDate(iso, { weekday = false, short = false } = {}) {
+    const p = parseDateParts(iso);
+    if (!p) return iso || '—';
+    const opts = short ? { day: 'numeric', month: 'long' } : { day: 'numeric', month: 'long', year: 'numeric' };
+    if (weekday) opts.weekday = 'long';
+    try { return new Intl.DateTimeFormat(AR_LOCALE, opts).format(p.date); } catch (e) { return iso; }
+  }
+
+  function fmtDateTime(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    try {
+      return new Intl.DateTimeFormat(AR_LOCALE, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(d);
+    } catch (e) { return iso; }
+  }
+
+  function todayClinic() {
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Damascus', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    } catch (e) {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+  }
+
+  function digitsOf(phone) { return String(phone || '').replace(/\D/g, ''); }
+
+  function waNumber(phone) {
+    let d = digitsOf(phone);
+    if (!d) return '';
+    if (d.startsWith('00')) d = d.slice(2);
+    if (d.startsWith('0')) d = '963' + d.slice(1);
+    return d.length >= 8 ? d : '';
+  }
+
+  let toastTimer = 0;
+  function toast(message, isError = false) {
+    const el = $('#toast');
+    el.textContent = message;
+    el.classList.toggle('toast--error', isError);
+    el.classList.add('is-visible');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('is-visible'), 3200);
+  }
+
+  async function api(path, { method = 'GET', body = null, handleAuth = true } = {}) {
+    const headers = { Accept: 'application/json' };
+    const opts = { method, headers, credentials: 'same-origin' };
+    if (body !== null) { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    if (method !== 'GET' && method !== 'HEAD') headers['X-CSRF-Token'] = state.csrf;
+    let response;
+    try {
+      response = await fetch(path, opts);
+    } catch (e) {
+      throw new Error('تعذّر الاتصال بالخادم. تحقق من اتصالك بالإنترنت.');
+    }
+    let data = {};
+    try { data = await response.json(); } catch (e) { data = {}; }
+    if (response.status === 401 && handleAuth) {
+      showLogin(data.error || 'انتهت الجلسة. يرجى تسجيل الدخول مرة أخرى.');
+      throw new Error(data.error || 'انتهت الجلسة.');
+    }
+    if (!response.ok) throw new Error(data.error || 'حدث خطأ غير متوقع. حاول مرة أخرى.');
+    return data;
+  }
+
+  /* ------------------------------------------------------------------ modals */
+  function syncBodyLock() {
+    document.body.classList.toggle('modal-open', $$('.modal.is-open').length > 0);
+  }
+  function openModal(id) {
+    const el = typeof id === 'string' ? $('#' + id) : id;
+    if (!el) return;
+    el.classList.add('is-open');
+    el.setAttribute('aria-hidden', 'false');
+    syncBodyLock();
+  }
+  function closeModal(target) {
+    const el = typeof target === 'string' ? $('#' + target) : target;
+    if (!el) return;
+    el.classList.remove('is-open');
+    el.setAttribute('aria-hidden', 'true');
+    syncBodyLock();
+  }
+  function closeAllModals() {
+    $$('.modal.is-open').forEach((m) => { m.classList.remove('is-open'); m.setAttribute('aria-hidden', 'true'); });
+    syncBodyLock();
+  }
+  function confirmDialog(message, onConfirm) {
+    $('#confirmText').textContent = message;
+    state.confirmAction = onConfirm;
+    openModal('confirmModal');
+  }
+
+  /* ------------------------------------------------------------------ auth */
+  function showLogin(message = '') {
+    closeAllModals();
+    $('#appView').hidden = true;
+    $('#loginView').hidden = false;
+    const err = $('#loginError');
+    err.hidden = !message;
+    err.textContent = message || '';
+    $('#loginPassword').value = '';
+    setTimeout(() => $('#loginUsername').focus({ preventScroll: true }), 80);
+  }
+
+  function enterApp() {
+    $('#loginView').hidden = true;
+    $('#appView').hidden = false;
+    $('#dashGreeting').textContent = 'أهلاً بك دكتور';
+    switchView('dashboard', { focus: false });
+  }
+
+  async function checkSession() {
+    try {
+      const res = await fetch('/api/admin/me', { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+      if (!res.ok) { showLogin(); return; }
+      const data = await res.json();
+      if (!data.authenticated) { showLogin(); return; }
+      state.csrf = data.csrf;
+      state.username = data.username || '';
+      state.doctorName = data.doctor_name || state.doctorName;
+      state.shareExpiryDays = data.share_expiry_days || 14;
+      enterApp();
+    } catch (e) {
+      showLogin('تعذّر الاتصال بالخادم. حاول تحديث الصفحة.');
+    }
+  }
+
+  async function init() {
+    bindStaticEvents();
+    $('#loginUsername').value = '';
+    await checkSession();
+  }
+
+  function bindStaticEvents() {
+    $('#loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = $('#loginError'); err.hidden = true;
+      const username = $('#loginUsername').value.trim();
+      const password = $('#loginPassword').value;
+      if (!username || !password) { err.textContent = 'يرجى إدخال اسم المستخدم وكلمة المرور.'; err.hidden = false; return; }
+      const btn = $('#loginBtn'); btn.disabled = true; btn.textContent = 'جارٍ الدخول...';
+      try {
+        const data = await api('/api/admin/login', { method: 'POST', body: { username, password }, handleAuth: false });
+        state.csrf = data.csrf; state.username = data.username; state.doctorName = data.doctor_name || state.doctorName;
+        state.patientsLoaded = false;
+        enterApp();
+      } catch (error) {
+        err.textContent = error.message; err.hidden = false;
+        $('#loginPassword').value = '';
+        $('#loginPassword').focus();
+      } finally {
+        btn.disabled = false; btn.textContent = 'تسجيل الدخول';
+      }
+    });
+
+    $('#btnLogout').addEventListener('click', async () => {
+      try { await api('/api/admin/logout', { method: 'POST' }); } catch (e) { /* ignore */ }
+      state.csrf = ''; state.patients = []; state.patientsLoaded = false;
+      showLogin();
+    });
+
+    $('#btnChangePassword').addEventListener('click', () => {
+      $('#passwordForm').reset();
+      openModal('passwordModal');
+      setTimeout(() => $('#pwdCurrent').focus(), 120);
+    });
+
+    $('#passwordForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const current = $('#pwdCurrent').value;
+      const next = $('#pwdNew').value;
+      const confirm = $('#pwdConfirm').value;
+      if (!current) { toast('أدخل كلمة المرور الحالية.', true); return; }
+      if (next.length < 8) { toast('كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل.', true); return; }
+      if (next !== confirm) { toast('تأكيد كلمة المرور غير مطابق.', true); return; }
+      const btn = $('#pwdSaveBtn'); btn.disabled = true; btn.textContent = 'جارٍ الحفظ...';
+      try {
+        const data = await api('/api/admin/change-password', { method: 'POST', body: { current_password: current, new_password: next } });
+        if (data.csrf) state.csrf = data.csrf;
+        closeModal('passwordModal');
+        toast(data.message || 'تم تغيير كلمة المرور بنجاح.');
+      } catch (error) { toast(error.message, true); }
+      finally { btn.disabled = false; btn.textContent = 'تغيير كلمة المرور'; }
+    });
+
+    // Global click delegation
+    document.addEventListener('click', (e) => {
+      const closer = e.target.closest('[data-close-modal]');
+      if (closer) { closeModal(closer.closest('.modal')); return; }
+      if (e.target.classList && e.target.classList.contains('modal') && e.target.id !== 'confirmModal') {
+        closeModal(e.target); return;
+      }
+      const nav = e.target.closest('[data-nav-view]');
+      if (nav) { e.preventDefault(); switchView(nav.dataset.navView); return; }
+      const chip = e.target.closest('[data-appt-filter]');
+      if (chip) { setApptFilter(chip.dataset.apptFilter); return; }
+      const actionEl = e.target.closest('[data-action]');
+      if (actionEl) handleAction(actionEl);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      const open = $$('.modal.is-open');
+      if (open.length) { const top = open[open.length - 1]; if (top.id === 'confirmModal') cancelConfirm(); else closeModal(top); }
+    });
+
+    $('#confirmYes').addEventListener('click', async () => {
+      const fn = state.confirmAction; state.confirmAction = null;
+      closeModal('confirmModal');
+      if (typeof fn === 'function') await fn();
+    });
+    $('#confirmNo').addEventListener('click', cancelConfirm);
+
+    // filters / search
+    $('#apptSearch').addEventListener('input', () => debounce('appt', () => loadAppointments(), 320));
+    $('#patientSearch').addEventListener('input', () => debounce('patient', () => loadPatients(), 320));
+    $('#reportSearch').addEventListener('input', () => debounce('report', () => loadReports(), 320));
+    $('#btnRefreshDashboard').addEventListener('click', () => loadDashboard());
+
+    $('#apptPatientSelect').addEventListener('change', onApptPatientChange);
+    $('#repPatientSelect').addEventListener('change', () => fillReportAppointments($('#repPatientSelect').value, ''));
+
+    // forms
+    $('#appointmentForm').addEventListener('submit', submitAppointment);
+    $('#patientForm').addEventListener('submit', submitPatient);
+    $('#reportForm').addEventListener('submit', submitReport);
+  }
+
+  function cancelConfirm() { state.confirmAction = null; closeModal('confirmModal'); }
+
+  function debounce(key, fn, wait) {
+    clearTimeout(state.searchTimers[key]);
+    state.searchTimers[key] = setTimeout(fn, wait);
+  }
+
+  /* ------------------------------------------------------------------ navigation */
+  const VIEW_LOADERS = {
+    dashboard: () => loadDashboard(),
+    appointments: () => loadAppointments(),
+    patients: () => loadPatients(),
+    reports: () => loadReports(),
+  };
+
+  async function switchView(view, { focus = true } = {}) {
+    if (!VIEW_LOADERS[view]) view = 'dashboard';
+    state.view = view;
+    $$('.view').forEach((v) => { v.hidden = v.dataset.view !== view; });
+    $$('.sidenav-link, .bottom-link').forEach((btn) => btn.classList.toggle('is-active', btn.dataset.navView === view));
+    closeAllModals();
+    if (focus) window.scrollTo({ top: 0, behavior: 'smooth' });
+    try {
+      await VIEW_LOADERS[view]();
+    } catch (error) {
+      if (error.message && !/الجلسة/.test(error.message)) toast(error.message, true);
+    }
+  }
+
+  async function refreshCurrentView() {
+    try { await VIEW_LOADERS[state.view](); } catch (e) { /* toast handled elsewhere */ }
+  }
+
+  /* ------------------------------------------------------------------ dashboard */
+  async function loadDashboard() {
+    const data = await api('/api/admin/dashboard');
+    state.dashboard = data;
+    const s = data.stats || {};
+    $('#statToday').textContent = s.today_total ?? 0;
+    $('#statPending').textContent = s.pending ?? 0;
+    $('#statPatients').textContent = s.patients ?? 0;
+    $('#statReports').textContent = s.reports_month ?? 0;
+    $('#dashDate').textContent = `${fmtDate(data.today, { weekday: true })} — نظرة سريعة على اليوم`;
+    renderApptList($('#todayList'), data.today_appointments || [], {
+      emptyTitle: 'لا توجد مواعيد اليوم',
+      emptyText: 'يمكنك إضافة موعد جديد أو مراجعة المواعيد القادمة.',
+    });
+    renderApptList($('#upcomingList'), data.upcoming || [], {
+      emptyTitle: 'لا توجد مواعيد قادمة',
+      emptyText: 'ستظهر هنا المواعيد القادمة بانتظار التأكيد أو المؤكدة.',
+    });
+    renderRecentPatients($('#recentPatients'), data.recent_patients || []);
+  }
+
+  function emptyBox(title, text = '') {
+    return `<div class="empty"><strong>${esc(title)}</strong>${text ? esc(text) : ''}</div>`;
+  }
+
+  function renderRecentPatients(container, patients) {
+    if (!patients.length) { container.innerHTML = emptyBox('لا يوجد مرضى بعد', 'أضف أول مريض للبدء بملفه الطبي.'); return; }
+    container.innerHTML = patients.map((p) => `
+      <div class="mini-row">
+        <div class="r-main"><strong>${esc(p.full_name)}</strong><small>${esc(p.code)} · ${esc(p.phone || '')}</small></div>
+        <div class="mini-actions"><button type="button" class="act act--primary" data-action="view-patient" data-patient-id="${p.id}">فتح الملف</button></div>
+      </div>`).join('');
+  }
+
+  /* ------------------------------------------------------------------ appointments rendering */
+  function findAppointment(id) {
+    const lists = [];
+    if (state.dashboard) lists.push(state.dashboard.today_appointments || [], state.dashboard.upcoming || []);
+    if (state.patientDetail) lists.push(state.patientDetail.appointments || []);
+    if (state.appointments) lists.push(state.appointments);
+    for (const list of lists) {
+      const found = (list || []).find((a) => Number(a.id) === Number(id));
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function apptActions(a) {
+    const id = a.id;
+    const buttons = [];
+    if (a.status === 'pending') buttons.push(`<button type="button" class="act act--primary" data-action="appt-status" data-id="${id}" data-status="confirmed">تأكيد الموعد</button>`);
+    if (a.status === 'pending' || a.status === 'confirmed') buttons.push(`<button type="button" class="act" data-action="appt-status" data-id="${id}" data-status="completed">إكمال</button>`);
+    if (a.status !== 'cancelled' && a.status !== 'completed') buttons.push(`<button type="button" class="act act--danger" data-action="appt-status" data-id="${id}" data-status="cancelled">إلغاء</button>`);
+    buttons.push(`<button type="button" class="act" data-action="edit-appointment" data-id="${id}">تعديل</button>`);
+    if (a.patient_id) {
+      buttons.push(`<button type="button" class="act act--gold" data-action="report-from-appointment" data-id="${id}">تقرير طبي</button>`);
+      buttons.push(`<button type="button" class="act" data-action="view-patient" data-patient-id="${a.patient_id}">ملف المريض</button>`);
+    }
+    return buttons.join('');
+  }
+
+  function apptCard(a) {
+    const parts = parseDateParts(a.date);
+    const day = parts ? String(parts.d).padStart(2, '0') : '—';
+    const month = parts ? new Intl.DateTimeFormat(AR_LOCALE, { month: 'long' }).format(parts.date) : '';
+    const st = STATUS[a.status] || { label: a.status || '—', cls: 'pending' };
+    const phoneHref = `tel:${String(a.display_phone || a.phone || '').replace(/[^\d+]/g, '')}`;
+    const sourceTag = a.source === 'website' ? '<span>عبر الموقع</span>' : '';
+    return `
+      <article class="appt-card" data-appt-id="${a.id}">
+        <div class="appt-date" aria-hidden="true"><span class="day">${day}</span><span class="month">${esc(month)}</span></div>
+        <div class="appt-main">
+          <div class="appt-top">
+            <div class="appt-name">${esc(a.display_name || a.patient_name)}</div>
+            <span class="badge badge--${st.cls}">${esc(st.label)}</span>
+          </div>
+          <div class="appt-meta">
+            <span>${esc(a.service)}</span>
+            <span>${esc(fmtDate(a.date, { weekday: false }))}</span>
+            <span>الوقت: ${esc(a.time)}</span>
+            ${a.patient_code ? `<span>${esc(a.patient_code)}</span>` : ''}
+            ${a.display_phone || a.phone ? `<span><svg class="icon"><use href="#i-phone"/></svg><a href="${esc(phoneHref)}" dir="ltr">${esc(a.display_phone || a.phone)}</a></span>` : ''}
+            ${sourceTag}
+          </div>
+          ${a.notes ? `<div class="appt-notes">${nl2br(a.notes)}</div>` : ''}
+          <div class="card-actions">${apptActions(a)}</div>
+        </div>
+      </article>`;
+  }
+
+  function renderApptList(container, list, { emptyTitle, emptyText } = {}) {
+    if (!list || !list.length) { container.innerHTML = emptyBox(emptyTitle || 'لا توجد مواعيد', emptyText || ''); return; }
+    container.innerHTML = list.map(apptCard).join('');
+  }
+
+  const APPT_FILTER_LABELS = {
+    today: 'اليوم', upcoming: 'القادمة', pending: 'بانتظار التأكيد', confirmed: 'مؤكد',
+    completed: 'مكتمل', cancelled: 'ملغي', all: 'الكل',
+  };
+
+  function setApptFilter(filter) {
+    state.apptFilter = filter;
+    $$('#apptFilters .chip').forEach((c) => c.classList.toggle('is-active', c.dataset.apptFilter === filter));
+    loadAppointments().catch((e) => toast(e.message, true));
+  }
+
+  async function loadAppointments() {
+    const q = $('#apptSearch').value.trim();
+    const params = new URLSearchParams({ filter: state.apptFilter });
+    if (q) params.set('q', q);
+    const data = await api('/api/admin/appointments?' + params.toString());
+    state.appointments = data.appointments || [];
+    $('#apptCount').textContent = `${state.appointments.length} موعد — ${APPT_FILTER_LABELS[state.apptFilter] || ''}${q ? ` — نتائج البحث عن «${q}»` : ''}`;
+    renderApptList($('#apptList'), state.appointments, {
+      emptyTitle: q ? 'لا توجد نتائج مطابقة' : 'لا توجد مواعيد في هذه القائمة',
+      emptyText: q ? 'جرّب البحث باسم آخر أو رقم هاتف مختلف.' : 'يمكنك إضافة موعد جديد في أي وقت.',
+    });
+  }
+
+  async function changeAppointmentStatus(id, status) {
+    try {
+      await api(`/api/admin/appointments/${id}`, { method: 'PATCH', body: { status } });
+      toast(status === 'confirmed' ? 'تم تأكيد الموعد.' : status === 'completed' ? 'تم وضع الموعد كمكتمل.' : 'تم تحديث حالة الموعد.');
+      await afterDataChange();
+    } catch (error) { toast(error.message, true); }
+  }
+
+  async function afterDataChange() {
+    if (state.view === 'dashboard') await loadDashboard(); else await refreshCurrentView();
+    if (state.patientDetail && $('#patientDetailModal').classList.contains('is-open')) {
+      try { await openPatientDetail(state.patientDetail.patient.id, { keepOpen: true }); } catch (e) { /* ignore */ }
+    }
+  }
+
+  /* ------------------------------------------------------------------ appointment modal */
+  async function ensurePatients(force = false) {
+    if (state.patientsLoaded && !force) return state.patients;
+    const data = await api('/api/admin/patients');
+    state.patients = data.patients || [];
+    state.patientsLoaded = true;
+    return state.patients;
+  }
+
+  function serviceOptions(selected) {
+    const list = [...new Set([...SERVICES, selected].filter(Boolean))];
+    return list.map((s) => `<option value="${esc(s)}"${s === selected ? ' selected' : ''}>${esc(s)}</option>`).join('');
+  }
+
+  function patientOptions(selectedId, includeNew = true) {
+    const patients = state.patients || [];
+    let html = includeNew ? '<option value="">— مريض جديد —</option>' : '<option value="">— اختر المريض —</option>';
+    html += patients.map((p) => {
+      const sel = Number(selectedId) === Number(p.id) ? ' selected' : '';
+      return `<option value="${p.id}"${sel}>${esc(p.full_name)} — ${esc(p.code)} — ${esc(p.phone || '')}</option>`;
+    }).join('');
+    return html;
+  }
+
+  function onApptPatientChange() {
+    const selected = $('#apptPatientSelect').value;
+    const newFields = $('#apptNewPatientFields');
+    const hint = $('#apptPatientHint');
+    newFields.hidden = Boolean(selected);
+    if (selected) {
+      const p = (state.patients || []).find((x) => String(x.id) === String(selected));
+      hint.hidden = !p;
+      hint.textContent = p ? `سيتم إضافة الموعد إلى ملف ${p.full_name} (${p.code}).` : '';
+    } else {
+      hint.hidden = true;
+    }
+  }
+
+  async function openAppointmentModal({ appointment = null, patientId = null, name = '', phone = '' } = {}) {
+    await ensurePatients(true).catch(() => {});
+    const form = $('#appointmentForm'); form.reset();
+    const isEdit = Boolean(appointment);
+    $('#apptId').value = isEdit ? appointment.id : '';
+    $('#apptModalTitle').textContent = isEdit ? `تعديل موعد — ${appointment.display_name || appointment.patient_name}` : 'موعد جديد';
+    $('#apptPatientSection').hidden = isEdit;
+    $('#apptService').innerHTML = serviceOptions(isEdit ? appointment.service : (SERVICES[0]));
+    $('#apptStatus').value = isEdit ? appointment.status : 'confirmed';
+    $('#apptDate').value = isEdit ? appointment.date : todayClinic();
+    $('#apptTime').value = isEdit ? appointment.time : '';
+    $('#apptNotes').value = isEdit ? (appointment.notes || '') : '';
+    if (!isEdit) {
+      $('#apptPatientSelect').innerHTML = patientOptions(patientId || '');
+      if (patientId && !(state.patients || []).some((p) => Number(p.id) === Number(patientId))) {
+        const opt = document.createElement('option');
+        opt.value = String(patientId); opt.textContent = `مريض #${patientId}`; opt.selected = true;
+        $('#apptPatientSelect').append(opt);
+      }
+      $('#apptPatientName').value = name || '';
+      $('#apptPhone').value = phone || '';
+      onApptPatientChange();
+    }
+    $('#apptSaveBtn').textContent = isEdit ? 'حفظ التعديلات' : 'حفظ الموعد';
+    openModal('appointmentModal');
+    setTimeout(() => { (isEdit ? $('#apptService') : ($('#apptPatientSelect').value ? $('#apptService') : $('#apptPatientName')))?.focus(); }, 120);
+  }
+
+  async function submitAppointment(e) {
+    e.preventDefault();
+    const id = $('#apptId').value;
+    const isEdit = Boolean(id);
+    const btn = $('#apptSaveBtn');
+    const body = {
+      service: $('#apptService').value,
+      date: $('#apptDate').value,
+      time: $('#apptTime').value.trim(),
+      status: $('#apptStatus').value,
+      notes: $('#apptNotes').value.trim(),
+    };
+    if (!body.date) { toast('يرجى اختيار تاريخ الموعد.', true); return; }
+    if (!body.time) { toast('يرجى تحديد وقت الموعد.', true); return; }
+    if (!isEdit) {
+      const pid = $('#apptPatientSelect').value;
+      if (pid) body.patient_id = Number(pid);
+      else {
+        body.patient_name = $('#apptPatientName').value.trim();
+        body.phone = $('#apptPhone').value.trim();
+        if (body.patient_name.length < 2) { toast('يرجى إدخال اسم المريض.', true); return; }
+        if (!body.phone) { toast('يرجى إدخال رقم هاتف المريض.', true); return; }
+      }
+    }
+    btn.disabled = true; const oldText = btn.textContent; btn.textContent = 'جارٍ الحفظ...';
+    try {
+      if (isEdit) await api(`/api/admin/appointments/${id}`, { method: 'PATCH', body });
+      else {
+        const data = await api('/api/admin/appointments', { method: 'POST', body });
+        if (data.appointment) state.lastAppointment = data.appointment;
+      }
+      closeModal('appointmentModal');
+      state.patientsLoaded = false;
+      toast(isEdit ? 'تم حفظ تعديلات الموعد.' : 'تمت إضافة الموعد بنجاح.');
+      await afterDataChange();
+      if (state.view === 'patients' && !isEdit) { /* keep patients view */ }
+    } catch (error) { toast(error.message, true); }
+    finally { btn.disabled = false; btn.textContent = oldText; }
+  }
+
+  /* ------------------------------------------------------------------ patients */
+  function patientCard(p) {
+    const initial = (p.full_name || '؟').trim().charAt(0);
+    const phoneHref = `tel:${String(p.phone || '').replace(/[^\d+]/g, '')}`;
+    const meta = [
+      `<span>${esc(p.code || '')}</span>`,
+      p.phone ? `<span><a href="${esc(phoneHref)}" dir="ltr">${esc(p.phone)}</a></span>` : '',
+      p.last_visit ? `<span>آخر زيارة: ${esc(fmtDate(p.last_visit))}</span>` : '<span>لا زيارات سابقة</span>',
+      `<span>${p.appointments_count || 0} موعد</span>`,
+      `<span>${p.reports_count || 0} تقرير</span>`,
+    ].filter(Boolean).join('');
+    return `
+      <article class="patient-card">
+        <div class="avatar" aria-hidden="true">${esc(initial)}</div>
+        <div class="patient-main">
+          <div class="patient-name">${esc(p.full_name)}</div>
+          <div class="patient-meta">${meta}</div>
+          <div class="card-actions">
+            <button type="button" class="act act--primary" data-action="view-patient" data-patient-id="${p.id}">عرض الملف</button>
+            <button type="button" class="act act--gold" data-action="report-for-patient" data-patient-id="${p.id}">تقرير جديد</button>
+            <button type="button" class="act" data-action="edit-patient" data-id="${p.id}">تعديل البيانات</button>
+          </div>
+        </div>
+      </article>`;
+  }
+
+  async function loadPatients() {
+    const q = $('#patientSearch').value.trim();
+    const data = await api('/api/admin/patients' + (q ? '?q=' + encodeURIComponent(q) : ''));
+    state.patients = data.patients || [];
+    state.patientsLoaded = true;
+    $('#patientCount').textContent = `${state.patients.length} مريض${q ? ` — نتائج البحث عن «${q}»` : ''}`;
+    const container = $('#patientList');
+    if (!state.patients.length) {
+      container.innerHTML = emptyBox(q ? 'لا توجد نتائج مطابقة' : 'لا يوجد مرضى بعد', q ? 'جرّب البحث باسم آخر أو رقم هاتف مختلف.' : 'ابدأ بإضافة أول مريض لإدارة ملفه ومواعيده وتقاريره.');
+      return;
+    }
+    container.innerHTML = state.patients.map(patientCard).join('');
+  }
+
+  async function openPatientModal(patientId = null) {
+    const form = $('#patientForm'); form.reset();
+    $('#patId').value = '';
+    $('#patientModalTitle').textContent = 'مريض جديد';
+    if (patientId) {
+      try {
+        const data = await api(`/api/admin/patients/${patientId}`);
+        const p = data.patient;
+        $('#patId').value = p.id;
+        $('#patientModalTitle').textContent = `تعديل بيانات — ${p.full_name}`;
+        $('#patFullName').value = p.full_name || '';
+        $('#patPhone').value = p.phone || '';
+        $('#patGender').value = p.gender || '';
+        $('#patBirthDate').value = p.birth_date || '';
+        $('#patAddress').value = p.address || '';
+        $('#patAllergies').value = p.allergies || '';
+        $('#patMedicalNotes').value = p.medical_notes || '';
+        $('#patDentalNotes').value = p.dental_notes || '';
+      } catch (error) { toast(error.message, true); return; }
+    }
+    openModal('patientModal');
+    setTimeout(() => $('#patFullName').focus(), 120);
+  }
+
+  async function submitPatient(e) {
+    e.preventDefault();
+    const id = $('#patId').value;
+    const body = {
+      full_name: $('#patFullName').value.trim(),
+      phone: $('#patPhone').value.trim(),
+      gender: $('#patGender').value,
+      birth_date: $('#patBirthDate').value,
+      address: $('#patAddress').value.trim(),
+      allergies: $('#patAllergies').value.trim(),
+      medical_notes: $('#patMedicalNotes').value.trim(),
+      dental_notes: $('#patDentalNotes').value.trim(),
+    };
+    if (body.full_name.length < 2) { toast('يرجى إدخال اسم المريض الكامل.', true); return; }
+    if (!body.phone) { toast('يرجى إدخال رقم هاتف المريض.', true); return; }
+    const btn = $('#patSaveBtn'); btn.disabled = true; const old = btn.textContent; btn.textContent = 'جارٍ الحفظ...';
+    try {
+      let data;
+      if (id) data = await api(`/api/admin/patients/${id}`, { method: 'PATCH', body });
+      else data = await api('/api/admin/patients', { method: 'POST', body });
+      closeModal('patientModal');
+      state.patientsLoaded = false;
+      toast(id ? 'تم حفظ بيانات المريض.' : 'تمت إضافة المريض بنجاح.');
+      await afterDataChange();
+      if (state.patientDetail && $('#patientDetailModal').classList.contains('is-open') && data.patient) {
+        state.patientDetail.patient = { ...state.patientDetail.patient, ...data.patient };
+        openPatientDetail(data.patient.id, { keepOpen: true }).catch(() => {});
+      }
+    } catch (error) { toast(error.message, true); }
+    finally { btn.disabled = false; btn.textContent = old; }
+  }
+
+  async function openPatientDetail(patientId, { keepOpen = false } = {}) {
+    const data = await api(`/api/admin/patients/${patientId}`);
+    state.patientDetail = data;
+    const p = data.patient;
+    $('#detailTitle').textContent = `ملف المريض — ${p.full_name}`;
+    const info = [
+      ['رقم الملف', p.code || '—', false],
+      ['رقم الهاتف', p.phone || '—', true],
+      ['الجنس', p.gender === 'male' ? 'ذكر' : p.gender === 'female' ? 'أنثى' : '—', false],
+      ['تاريخ الميلاد', p.birth_date ? fmtDate(p.birth_date) : '—', false],
+      ['العنوان', p.address || '—', false],
+      ['مسجل منذ', fmtDate((p.created_at || '').slice(0, 10)), false],
+    ].map(([label, value, ltr]) => `<div class="info-item"><small>${esc(label)}</small><strong class="${ltr ? 'ltr' : ''}">${esc(value)}</strong></div>`).join('');
+
+    const alerts = [];
+    if (p.allergies) alerts.push(`<div class="medical-alert"><strong>تنبيه — الحساسية:</strong> ${esc(p.allergies)}</div>`);
+    if (p.medical_notes) alerts.push(`<div class="medical-note"><strong>أمراض مزمنة / أدوية:</strong> ${nl2br(p.medical_notes)}</div>`);
+    if (p.dental_notes) alerts.push(`<div class="medical-note"><strong>ملاحظات سنّية:</strong> ${nl2br(p.dental_notes)}</div>`);
+
+    const appts = data.appointments || [];
+    const apptHtml = appts.length ? appts.map((a) => {
+      const st = STATUS[a.status] || { label: a.status, cls: 'pending' };
+      return `<div class="mini-row">
+        <div class="r-main"><strong>${esc(fmtDate(a.date))} — ${esc(a.time)}</strong><small>${esc(a.service)} · <span class="badge badge--${st.cls}">${esc(st.label)}</span></small></div>
+        <div class="mini-actions">
+          <button type="button" class="act" data-action="edit-appointment" data-id="${a.id}">تعديل</button>
+          <button type="button" class="act act--gold" data-action="report-from-appointment" data-id="${a.id}">تقرير</button>
+        </div>
+      </div>`;
+    }).join('') : emptyBox('لا توجد مواعيد لهذا المريض');
+
+    const reports = data.reports || [];
+    const repHtml = reports.length ? reports.map((r) => `
+      <div class="mini-row">
+        <div class="r-main"><strong>${esc(r.title || 'تقرير طبي')}</strong><small>${esc(fmtDate(r.visit_date))} ${r.share_active ? '· <span class="badge badge--shared">رابط مشاركة نشط</span>' : ''}</small></div>
+        <div class="mini-actions">
+          <button type="button" class="act" data-action="open-pdf" data-id="${r.id}">PDF</button>
+          <button type="button" class="act act--primary" data-action="share-report" data-id="${r.id}">مشاركة</button>
+          <button type="button" class="act" data-action="edit-report" data-id="${r.id}">تعديل</button>
+        </div>
+      </div>`).join('') : emptyBox('لا توجد تقارير لهذا المريض');
+
+    $('#detailBody').innerHTML = `
+      <div class="detail-head">
+        <div class="avatar" aria-hidden="true">${esc((p.full_name || '؟').trim().charAt(0))}</div>
+        <div>
+          <h3>${esc(p.full_name)}</h3>
+          <div class="meta">${esc(p.code || '')} ${p.phone ? '· ' + esc(p.phone) : ''}</div>
+        </div>
+      </div>
+      <div class="detail-actions">
+        <button type="button" class="act act--primary" data-action="edit-patient" data-id="${p.id}">تعديل البيانات</button>
+        <button type="button" class="act act--gold" data-action="report-for-patient" data-patient-id="${p.id}">تقرير طبي جديد</button>
+        <button type="button" class="act" data-action="new-appointment" data-patient-id="${p.id}">حجز موعد</button>
+        ${p.phone ? `<a class="act" href="https://wa.me/${esc(waNumber(p.phone))}" target="_blank" rel="noopener">واتساب</a>` : ''}
+      </div>
+      <div class="info-grid">${info}</div>
+      ${alerts.join('')}
+      <div class="detail-section"><h4>المواعيد (${appts.length})</h4>${apptHtml}</div>
+      <div class="detail-section"><h4>التقارير الطبية (${reports.length})</h4>${repHtml}</div>`;
+    if (!keepOpen) openModal('patientDetailModal');
+  }
+
+  /* ------------------------------------------------------------------ reports */
+  function reportCard(r) {
+    const shared = Boolean(r.share_active);
+    return `
+      <article class="report-card">
+        <div class="report-main">
+          <div class="report-title">
+            <span>${esc(r.title || 'تقرير طبي')}</span>
+            <span class="badge badge--${shared ? 'shared' : 'unshared'}">${shared ? 'رابط المشاركة نشط' : 'لم تتم المشاركة'}</span>
+          </div>
+          <div class="report-meta">
+            <span>${esc(r.full_name)}</span>
+            ${r.patient_code ? `<span>${esc(r.patient_code)}</span>` : ''}
+            <span>تاريخ الزيارة: ${esc(fmtDate(r.visit_date))}</span>
+          </div>
+          <div class="card-actions">
+            <button type="button" class="act act--primary" data-action="open-pdf" data-id="${r.id}">عرض PDF</button>
+            <button type="button" class="act act--gold" data-action="share-report" data-id="${r.id}">مشاركة</button>
+            <button type="button" class="act" data-action="edit-report" data-id="${r.id}">تعديل</button>
+            <button type="button" class="act act--danger" data-action="delete-report" data-id="${r.id}">حذف</button>
+          </div>
+        </div>
+      </article>`;
+  }
+
+  async function loadReports() {
+    const q = $('#reportSearch').value.trim();
+    const data = await api('/api/admin/reports' + (q ? '?q=' + encodeURIComponent(q) : ''));
+    const reports = data.reports || [];
+    $('#reportCount').textContent = `${reports.length} تقرير${q ? ` — نتائج البحث عن «${q}»` : ''}`;
+    const container = $('#reportList');
+    container.innerHTML = reports.length ? reports.map(reportCard).join('') : emptyBox(
+      q ? 'لا توجد نتائج مطابقة' : 'لا توجد تقارير بعد',
+      q ? 'جرّب البحث باسم مريض آخر أو تاريخ مختلف.' : 'أنشئ تقريراً طبياً واحفظه بصيغة PDF لمشاركته مع المريض.'
+    );
+  }
+
+  async function fillReportAppointments(patientId, selectedId = '') {
+    const sel = $('#repAppointmentSelect');
+    sel.innerHTML = '<option value="">— بدون موعد محدد —</option>';
+    if (!patientId) return;
+    try {
+      const data = await api(`/api/admin/patients/${patientId}`);
+      (data.appointments || []).forEach((a) => {
+        const opt = document.createElement('option');
+        opt.value = String(a.id);
+        opt.textContent = `${fmtDate(a.date)} — ${a.service} (${STATUS[a.status]?.label || a.status})`;
+        if (String(a.id) === String(selectedId)) opt.selected = true;
+        sel.append(opt);
+      });
+    } catch (e) { /* keep empty */ }
+  }
+
+  async function openReportModal({ reportId = null, patientId = null, appointmentId = null } = {}) {
+    await ensurePatients(true).catch(() => {});
+    const form = $('#reportForm'); form.reset();
+    const isEdit = Boolean(reportId);
+    $('#repId').value = '';
+    $('#reportModalTitle').textContent = isEdit ? 'تعديل التقرير الطبي' : 'تقرير طبي جديد';
+    $('#repSaveBtn').textContent = isEdit ? 'حفظ التعديلات' : 'حفظ التقرير وإنشاء PDF';
+    $('#repPatientSelect').innerHTML = patientOptions(null, false);
+    $('#repPatientSelect').disabled = isEdit;
+    $('#repAppointmentSelect').disabled = isEdit;
+    $('#repTitle').value = 'تقرير طبي';
+    $('#repVisitDate').value = todayClinic();
+    if (isEdit) {
+      try {
+        const data = await api(`/api/admin/reports/${reportId}`);
+        const r = data.report;
+        $('#repId').value = r.id;
+        $('#repPatientSelect').innerHTML = patientOptions(r.patient_id, false);
+        if (!(state.patients || []).some((p) => Number(p.id) === Number(r.patient_id))) {
+          const o = document.createElement('option'); o.value = String(r.patient_id); o.textContent = r.full_name || `مريض #${r.patient_id}`; $('#repPatientSelect').append(o);
+        }
+        $('#repPatientSelect').value = String(r.patient_id);
+        $('#repAppointmentSelect').innerHTML = '<option value="">— بدون موعد محدد —</option>';
+        if (r.appointment_id) {
+          const o = document.createElement('option'); o.value = String(r.appointment_id); o.textContent = `موعد #${r.appointment_id}`; o.selected = true; $('#repAppointmentSelect').append(o);
+        }
+        $('#repTitle').value = r.title || 'تقرير طبي';
+        $('#repVisitDate').value = r.visit_date || todayClinic();
+        $('#repComplaint').value = r.complaint || '';
+        $('#repDiagnosis').value = r.diagnosis || '';
+        $('#repTreatment').value = r.treatment || '';
+        $('#repMedications').value = r.medications || '';
+        $('#repFollowUp').value = r.follow_up || '';
+        $('#repNotes').value = r.notes || '';
+      } catch (error) { toast(error.message, true); return; }
+    } else if (patientId) {
+      $('#repPatientSelect').value = String(patientId);
+      await fillReportAppointments(patientId, appointmentId || '');
+    }
+    openModal('reportModal');
+    setTimeout(() => { (isEdit ? $('#repTitle') : $('#repPatientSelect'))?.focus(); }, 120);
+  }
+
+  async function submitReport(e) {
+    e.preventDefault();
+    const id = $('#repId').value;
+    const isEdit = Boolean(id);
+    const body = {
+      patient_id: Number($('#repPatientSelect').value) || null,
+      appointment_id: Number($('#repAppointmentSelect').value) || null,
+      title: $('#repTitle').value.trim() || 'تقرير طبي',
+      visit_date: $('#repVisitDate').value,
+      complaint: $('#repComplaint').value.trim(),
+      diagnosis: $('#repDiagnosis').value.trim(),
+      treatment: $('#repTreatment').value.trim(),
+      medications: $('#repMedications').value.trim(),
+      follow_up: $('#repFollowUp').value.trim(),
+      notes: $('#repNotes').value.trim(),
+    };
+    if (!body.patient_id) { toast('يرجى اختيار المريض.', true); return; }
+    if (!body.visit_date) { toast('يرجى تحديد تاريخ الزيارة.', true); return; }
+    if (!body.complaint && !body.diagnosis && !body.treatment && !body.medications && !body.follow_up && !body.notes) {
+      toast('يرجى تعبئة قسم واحد على الأقل من التقرير.', true); return;
+    }
+    const btn = $('#repSaveBtn'); btn.disabled = true; const old = btn.textContent; btn.textContent = 'جارٍ الحفظ...';
+    try {
+      let saved;
+      if (isEdit) {
+        delete body.patient_id; delete body.appointment_id;
+        const data = await api(`/api/admin/reports/${id}`, { method: 'PATCH', body });
+        saved = data.report;
+      } else {
+        const data = await api('/api/admin/reports', { method: 'POST', body });
+        saved = data.report;
+      }
+      closeModal('reportModal');
+      toast(isEdit ? 'تم حفظ تعديلات التقرير.' : 'تم حفظ التقرير وإنشاء ملف PDF.');
+      // Move to reports view (fresh list) and open sharing options for the saved report
+      await switchView('reports', { focus: false });
+      if (saved && saved.id) await openShareModal(saved.id);
+    } catch (error) { toast(error.message, true); }
+    finally { btn.disabled = false; btn.textContent = old; }
+  }
+
+  async function openPdf(reportId, download = false) {
+    const url = `/api/admin/reports/${reportId}/pdf${download ? '?download=1' : ''}`;
+    if (download) {
+      const a = document.createElement('a'); a.href = url; a.download = ''; document.body.append(a); a.click(); a.remove();
+      return;
+    }
+    window.open(url, '_blank', 'noopener');
+  }
+
+  async function openShareModal(reportId) {
+    try {
+      const [share, reportData] = await Promise.all([
+        api(`/api/admin/reports/${reportId}/share`, { method: 'POST', body: {} }),
+        api(`/api/admin/reports/${reportId}`),
+      ]);
+      state.share = { id: reportId, share: { ...share, id: share.id || reportId }, report: reportData.report };
+      renderShareBody();
+      openModal('shareModal');
+    } catch (error) { toast(error.message, true); }
+  }
+
+  function renderShareBody() {
+    const { share, report } = state.share || {};
+    const body = $('#shareBody');
+    if (!share || !report) return;
+    const hasLink = Boolean(share.share_url);
+    const patientName = report.full_name || 'المريض';
+    const phone = report.patient_phone || report.phone || '';
+    const wa = waNumber(phone);
+    const message = `مرحباً ${patientName}،\nتجدون تقريركم الطبي من عيادة الدكتور عبدالله العوض على الرابط التالي:\n${share.share_url || ''}\n\nمع تحياتنا،\nعيادة الدكتور عبدالله العوض`;
+    const waHref = `https://wa.me/${wa}?text=${encodeURIComponent(message)}`;
+    $('#shareTitle').textContent = `مشاركة التقرير — ${patientName}`;
+    body.innerHTML = `
+      <div class="share-summary">
+        <strong>${esc(report.title || 'تقرير طبي')}</strong>
+        <span>${esc(patientName)}${report.code ? ' · ' + esc(report.code) : ''} · تاريخ الزيارة: ${esc(fmtDate(report.visit_date))}</span>
+      </div>
+      ${hasLink ? `
+        <div class="share-link">
+          <input type="text" id="shareUrlInput" readonly value="${esc(share.share_url)}" aria-label="رابط مشاركة التقرير">
+          <button type="button" class="btn btn-ghost btn-sm" data-action="copy-share"><svg class="icon"><use href="#i-copy"/></svg> نسخ</button>
+        </div>
+        <p class="field-hint">رابط مؤقت لتحميل ملف PDF مباشرة دون الحاجة لتسجيل دخول. صالح حتى ${esc(fmtDateTime(share.expires_at))}.</p>
+      ` : `<div class="empty empty--compact"><strong>رابط المشاركة غير مفعّل</strong>أنشئ رابطاً جديداً لمشاركة التقرير مع المريض.</div>`}
+      <div class="share-grid">
+        <a class="btn btn-ghost" href="/api/admin/reports/${share.id}/pdf" target="_blank" rel="noopener"><svg class="icon"><use href="#i-file"/></svg> عرض PDF</a>
+        <button type="button" class="btn btn-ghost" data-action="download-share-pdf" data-id="${share.id}"><svg class="icon"><use href="#i-download"/></svg> تحميل PDF</button>
+        ${hasLink ? `<a class="btn btn-wa" href="${esc(waHref)}" target="_blank" rel="noopener"><svg class="icon icon-fill"><use href="#i-wa"/></svg> مشاركة عبر واتساب</a>` : ''}
+        ${hasLink ? `<button type="button" class="btn btn-ghost" data-action="native-share"><svg class="icon"><use href="#i-share"/></svg> مشاركة أخرى</button>` : ''}
+        ${hasLink ? `<button type="button" class="btn btn-soft btn--full" data-action="copy-share"><svg class="icon"><use href="#i-copy"/></svg> نسخ رابط المشاركة</button>` : `<button type="button" class="btn btn-primary btn--full" data-action="regenerate-share"><svg class="icon"><use href="#i-share"/></svg> إنشاء رابط مشاركة</button>`}
+      </div>
+      <div class="share-actions-row">
+        <button type="button" class="link-btn" data-action="edit-report" data-id="${share.id}">تعديل التقرير</button>
+        <span>
+          ${hasLink ? `<button type="button" class="link-btn" data-action="regenerate-share">تجديد الرابط</button> · <button type="button" class="link-btn link-btn--danger" data-action="revoke-share">إلغاء الرابط</button>` : ''}
+        </span>
+      </div>
+      <p class="share-note">على الجوال يمكنك استخدام «مشاركة أخرى» لإرسال ملف PDF نفسه عبر واتساب أو أي تطبيق آخر. على الكمبيوتر يعمل زر واتساب عبر رابط التحميل، أو حمّل الملف وأرفقه في المحادثة.</p>`;
+  }
+
+  async function copyShareLink() {
+    const url = state.share?.share?.share_url;
+    if (!url) { toast('لا يوجد رابط مشاركة.', true); return; }
+    try {
+      if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(url); toast('تم نسخ رابط المشاركة.'); return; }
+      const input = $('#shareUrlInput');
+      if (input) { input.focus(); input.select(); document.execCommand('copy'); toast('تم نسخ رابط المشاركة.'); return; }
+    } catch (e) { /* fallback below */ }
+    toast('انسخ الرابط يدوياً من الحقل.', true);
+  }
+
+  async function nativeShare() {
+    const share = state.share?.share; const report = state.share?.report;
+    if (!share || !report) return;
+    const title = `${report.title || 'تقرير طبي'} — ${report.full_name || ''}`;
+    try {
+      if (navigator.share) {
+        try {
+          const res = await fetch(`/api/admin/reports/${share.id}/pdf`, { credentials: 'same-origin' });
+          if (res.ok) {
+            const blob = await res.blob();
+            const file = new File([blob], `report-${report.code || 'patient'}-${report.visit_date || ''}.pdf`, { type: 'application/pdf' });
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+              await navigator.share({ files: [file], title, text: `تقرير ${report.full_name || 'المريض'} الطبي — عيادة الدكتور عبدالله العوض` });
+              return;
+            }
+          }
+        } catch (err) { if (err && err.name === 'AbortError') return; }
+        if (share.share_url) {
+          await navigator.share({ title, text: 'تقرير طبي من عيادة الدكتور عبدالله العوض', url: share.share_url });
+          return;
+        }
+      }
+      await copyShareLink();
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      await copyShareLink();
+    }
+  }
+
+  async function regenerateShare() {
+    const share = state.share?.share; if (!share) return;
+    confirmDialog('سيتم إنشاء رابط جديد وإلغاء عمل الرابط القديم. هل تريد المتابعة؟', async () => {
+      try {
+        const data = await api(`/api/admin/reports/${share.id}/share`, { method: 'POST', body: { regenerate: true } });
+        state.share.share = { ...state.share.share, ...data };
+        renderShareBody();
+        toast('تم تجديد رابط المشاركة.');
+        if (state.view === 'reports') loadReports().catch(() => {});
+      } catch (error) { toast(error.message, true); }
+    });
+  }
+
+  async function revokeShare() {
+    const share = state.share?.share; if (!share) return;
+    confirmDialog('سيتم إلغاء رابط المشاركة الحالي ولن يستطيع المريض فتح التقرير عبره. هل تريد المتابعة؟', async () => {
+      try {
+        await api(`/api/admin/reports/${share.id}/revoke-share`, { method: 'POST', body: {} });
+        state.share.share = { ...state.share.share, share_url: '', token: '', expires_at: null };
+        renderShareBody();
+        toast('تم إلغاء رابط المشاركة.');
+        if (state.view === 'reports') loadReports().catch(() => {});
+      } catch (error) { toast(error.message, true); }
+    });
+  }
+
+  /* ------------------------------------------------------------------ action dispatcher */
+  async function handleAction(el) {
+    const action = el.dataset.action;
+    const id = el.dataset.id ? Number(el.dataset.id) : null;
+    const patientId = el.dataset.patientId ? Number(el.dataset.patientId) : null;
+    try {
+      switch (action) {
+        case 'new-appointment':
+          await openAppointmentModal({ patientId });
+          break;
+        case 'new-patient':
+          await openPatientModal(null);
+          break;
+        case 'new-report':
+          await openReportModal({});
+          break;
+        case 'appt-status': {
+          const status = el.dataset.status;
+          if (status === 'cancelled') {
+            confirmDialog('هل تريد إلغاء هذا الموعد؟', () => changeAppointmentStatus(id, 'cancelled'));
+          } else await changeAppointmentStatus(id, status);
+          break;
+        }
+        case 'edit-appointment': {
+          const appt = findAppointment(id);
+          if (!appt) { toast('لم يتم العثور على الموعد. حدّث الصفحة وحاول مرة أخرى.', true); break; }
+          if ($('#patientDetailModal').classList.contains('is-open')) closeModal('patientDetailModal');
+          await openAppointmentModal({ appointment: appt });
+          break;
+        }
+        case 'view-patient':
+          await openPatientDetail(patientId);
+          break;
+        case 'edit-patient':
+          if ($('#patientDetailModal').classList.contains('is-open')) closeModal('patientDetailModal');
+          await openPatientModal(id);
+          break;
+        case 'report-from-appointment': {
+          const appt = findAppointment(id);
+          if (!appt) { toast('لم يتم العثور على الموعد.', true); break; }
+          if ($('#patientDetailModal').classList.contains('is-open')) closeModal('patientDetailModal');
+          await openReportModal({ patientId: appt.patient_id, appointmentId: appt.id });
+          break;
+        }
+        case 'report-for-patient':
+          if ($('#patientDetailModal').classList.contains('is-open')) closeModal('patientDetailModal');
+          await openReportModal({ patientId });
+          break;
+        case 'edit-report':
+          closeModal('shareModal');
+          await openReportModal({ reportId: id });
+          break;
+        case 'share-report':
+          await openShareModal(id);
+          break;
+        case 'open-pdf':
+          await openPdf(id, false);
+          break;
+        case 'download-share-pdf':
+          await openPdf(id, true);
+          break;
+        case 'delete-report':
+          confirmDialog('هل تريد حذف هذا التقرير نهائياً؟ لا يمكن التراجع عن هذا الإجراء.', async () => {
+            try {
+              await api(`/api/admin/reports/${id}`, { method: 'DELETE' });
+              toast('تم حذف التقرير.');
+              await afterDataChange();
+            } catch (error) { toast(error.message, true); }
+          });
+          break;
+        case 'copy-share':
+          await copyShareLink();
+          break;
+        case 'native-share':
+          await nativeShare();
+          break;
+        case 'regenerate-share':
+          await regenerateShare();
+          break;
+        case 'revoke-share':
+          await revokeShare();
+          break;
+        default:
+          break;
+      }
+    } catch (error) {
+      toast(error.message, true);
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();
