@@ -38,7 +38,7 @@ python3 -m http.server 8000
 │   └── main.js                 # القائمة، التمرير، الحجز، الأسئلة الشائعة (عربي/إنجليزي)
 ├── assets/
 │   ├── fonts/                  # خطوط Alexandria + IBM Plex Sans Arabic (مستضافة محلياً)
-│   ├── images/                 # صور WebP محسّنة + og-cover.jpg + og-cover-en.jpg
+│   ├── images/                 # صور WebP محسّنة + og-cover-2026.jpg + og-cover-2026-en.jpg
 │   ├── logo.svg                # الشعار عربي RTL (خلفية فاتحة) — السن يمين النص
 │   ├── logo-en.svg             # الشعار إنجليزي LTR (خلفية فاتحة) — السن يسار النص
 │   ├── logo-light.svg          # الشعار عربي RTL (خلفية داكنة)
@@ -76,7 +76,7 @@ python3 -m http.server 8000
   - من الإنجليزية: `../index.html`
 - عند فتح `http://localhost:8000/` ثم الضغط على زر اللغة ينتقل إلى `/en/`، والعكس.
 - **جافاسكربت مشترك**: `js/main.js` يكتشف اللغة من `<html lang="en">` ويستخدم قاموس `I18N` في أعلى الملف لكل النصوص الديناميكية (رسائل الأخطاء، رسالة واتساب، ملخص الطلب، النسخ، التاريخ...). عند تعديل نص ديناميكي في لغة، عدّل القاموس المقابل في `I18N` أيضاً.
-- **SEO**: كل صفحة تحتوي `canonical` خاصاً بها و`hreflang` للغتين + `x-default`، وJSON-LD خاصاً بها (بما فيه `FAQPage` المطابق لأسئلة الصفحة)، وصورة OG مختلفة (`og-cover.jpg` للعربية و`og-cover-en.jpg` للإنجليزية).
+- **SEO**: كل صفحة تحتوي `canonical` خاصاً بها و`hreflang` للغتين + `x-default`، وJSON-LD خاصاً بها (بما فيه `FAQPage` المطابق لأسئلة الصفحة)، وصورة OG مختلفة (`og-cover-2026.jpg` للعربية و`og-cover-2026-en.jpg` للإنجليزية).
 - ملاحظة: ملف `site.webmanifest` واحد للغتين (اللغة الافتراضية العربية)؛ لا يؤثر على الفهرسة.
 
 ---
@@ -298,7 +298,7 @@ DATA_DIR=./data SECRET_KEY=dev-secret ADMIN_USERNAME=doctor ADMIN_PASSWORD='Test
 ### الموجود في الصفحة
 
 - `lang="ar" dir="rtl"` + عنوان وميتا وصف عربيان بكلمات مستهدفة: «طبيب أسنان في دمشق»، «زراعة أسنان»، «تجميل أسنان»، واسم الطبيب.
-- `canonical` + Open Graph + Twitter Card + صور مشاركة `og-cover.jpg` (عربي) و`og-cover-en.jpg` (إنجليزي) بمقاس 1200×630.
+- `canonical` + Open Graph + Twitter Card + صور مشاركة `og-cover-2026.jpg` (عربي) و`og-cover-2026-en.jpg` (إنجليزي) بمقاس 1200×630.
 - `hreflang` متبادل بين `https://dentalawad.com/` (ar) و`https://dentalawad.com/en/` (en) مع `x-default`، وكلاهما مضاف في `sitemap.xml`.
 - بيانات منظمة JSON-LD (`@graph`):
   - `Dentist` (اسم العيادة، الهاتف، الموقع، المؤسس، قائمة الخدمات `OfferCatalog`، إجراء الحجز `ReserveAction`).
@@ -394,7 +394,7 @@ docker run --rm -p 8080:80 \
   - `assets/logo-light.svg` و`assets/logo-light-en.svg` (نسختا الخلفيات الداكنة).
   - `assets/logo-mark.svg` (رمز السن والنجمة فقط).
 - الأيقونات: `assets/favicon.svg` + `assets/apple-touch-icon.png` + `assets/icon-192.png` + `assets/icon-512.png` (كلها بالشعار الجديد وبألوان الهوية).
-- صورة المشاركة `assets/images/og-cover.jpg` (عربي) و`assets/images/og-cover-en.jpg` (إنجليزي) تستخدمان رمز الشعار الجديد؛ عند تغيير الاسم أو الشعار أعد توليدهما بمقاس 1200×630.
+- صورة المشاركة `assets/images/og-cover-2026.jpg` (عربي) و`assets/images/og-cover-2026-en.jpg` (إنجليزي) تستخدمان رمز الشعار الجديد؛ عند تغيير الاسم أو الشعار أعد توليدهما بمقاس 1200×630.
 - أيقونات الخدمات والواجهة كلها SVG مضمّنة (sprite في أعلى `body`) ولا تعتمد على أي مكتبة أيقونات.
 
 ---
