@@ -819,31 +819,61 @@
   });
 
   /* ---------- Copy request details ---------- */
+  function legacyCopy(text, editable) {
+    const selection = window.getSelection ? window.getSelection() : null;
+    const previousRanges = [];
+    if (selection) {
+      for (let i = 0; i < selection.rangeCount; i += 1) previousRanges.push(selection.getRangeAt(i).cloneRange());
+    }
+    const el = document.createElement(editable ? 'div' : 'textarea');
+    if (editable) {
+      el.textContent = text;
+      el.setAttribute('contenteditable', 'true');
+    } else {
+      el.value = text;
+      el.setAttribute('readonly', '');
+    }
+    el.style.cssText = 'position:fixed;top:0;left:0;width:2em;height:2em;padding:0;margin:0;border:0;outline:0;box-shadow:none;background:transparent;color:transparent;opacity:0.01;font-size:16px;line-height:1;z-index:2147483647;white-space:pre;overflow:hidden;';
+    document.body.appendChild(el);
+    let copied = false;
+    try {
+      if (editable) {
+        el.focus({ preventScroll: true });
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        if (selection) {
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+      } else {
+        el.focus({ preventScroll: true });
+        el.select();
+        try { el.setSelectionRange(0, text.length); } catch (e) { /* ignore */ }
+      }
+      copied = document.execCommand('copy');
+    } catch (error) {
+      copied = false;
+    }
+    el.remove();
+    if (selection) {
+      selection.removeAllRanges();
+      previousRanges.forEach((range) => {
+        try { selection.addRange(range); } catch (e) { /* ignore */ }
+      });
+    }
+    return copied;
+  }
+
   async function copyText(text) {
     if (navigator.clipboard && window.isSecureContext) {
       try {
         await navigator.clipboard.writeText(text);
         return true;
       } catch (error) {
-        /* fallback below */
+        /* fallback below (HTTP, iOS Safari, denied clipboard permission) */
       }
     }
-    const textarea = document.createElement('textarea');
-    textarea.value = text;
-    textarea.setAttribute('readonly', '');
-    textarea.style.position = 'fixed';
-    textarea.style.top = '-1000px';
-    textarea.style.opacity = '0';
-    document.body.appendChild(textarea);
-    textarea.select();
-    let copied = false;
-    try {
-      copied = document.execCommand('copy');
-    } catch (error) {
-      copied = false;
-    }
-    textarea.remove();
-    return copied;
+    return legacyCopy(text, false) || legacyCopy(text, true);
   }
 
   /* ---------- Copy clinic coordinates ---------- */

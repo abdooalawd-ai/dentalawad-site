@@ -1753,18 +1753,19 @@ legend { padding: 0; }
   height: 30px;
   flex: none;
   padding: 0;
-  border: 1px solid rgba(15, 124, 111, 0.18);
-  border-radius: 9px;
-  background: var(--mint-50);
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   color: var(--teal-700);
   cursor: pointer;
-  transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s var(--ease);
+  transition: background-color 0.2s, color 0.2s, transform 0.2s var(--ease);
+  -webkit-tap-highlight-color: transparent;
 }
-.copy-coords .icon { width: 15px; height: 15px; }
-.copy-coords:hover { background: var(--mint-100); border-color: rgba(15, 124, 111, 0.35); color: var(--ink); transform: translateY(-1px); }
+.copy-coords .icon { width: 16px; height: 16px; }
+.copy-coords:hover { background: var(--mint-100); color: var(--ink); }
 .copy-coords:focus-visible { outline: 2px solid var(--teal-600); outline-offset: 2px; }
-.copy-coords:active { transform: scale(0.94); }
-.copy-coords.is-copied { background: var(--teal-600); border-color: var(--teal-600); color: #fff; }
+.copy-coords:active { transform: scale(0.9); }
+.copy-coords.is-copied { background: transparent; color: var(--teal-600); }
 .location__actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .location__map {
   position: relative;
@@ -1900,14 +1901,14 @@ a.footer__contact-main:hover { color: var(--gold-400); }
 .footer__contact .copy-coords {
   width: 26px;
   height: 26px;
+  border: 0;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.07);
-  border-color: rgba(255, 255, 255, 0.14);
+  background: transparent;
   color: #B6CFCA;
 }
-.footer__contact .copy-coords .icon { width: 13px; height: 13px; }
-.footer__contact .copy-coords:hover { background: rgba(255, 255, 255, 0.15); border-color: rgba(255, 255, 255, 0.28); color: #fff; }
-.footer__contact .copy-coords.is-copied { background: var(--gold-500); border-color: var(--gold-500); color: var(--ink); }
+.footer__contact .copy-coords .icon { width: 14px; height: 14px; }
+.footer__contact .copy-coords:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.footer__contact .copy-coords.is-copied { background: transparent; color: var(--gold-400); }
 .footer__bottom {
   display: flex;
   flex-wrap: wrap;
