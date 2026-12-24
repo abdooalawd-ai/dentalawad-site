@@ -220,6 +220,65 @@
   }
 
   /* ------------------------------------------------------------------ modals */
+  function prefersTouchUI() {
+    try { return window.matchMedia('(hover: none) and (pointer: coarse)').matches; } catch (e) { return false; }
+  }
+  function focusModalField(selector) {
+    // On phones/tablets, opening the keyboard automatically while the sheet is opening makes the fields jump.
+    if (prefersTouchUI()) return;
+    const target = $(selector);
+    if (!target) return;
+    setTimeout(() => { if (target.isConnected) target.focus({ preventScroll: true }); }, 80);
+  }
+  function ensureModalFieldVisible(field) {
+    const scroller = field && field.closest ? field.closest('.modal.is-open .modal-body') : null;
+    if (!scroller) return;
+    const r = field.getBoundingClientRect();
+    const s = scroller.getBoundingClientRect();
+    if (!r.width && !r.height) return;
+    const actions = scroller.querySelector('.modal-actions');
+    let bottomGuard = 26;
+    if (actions) {
+      const ar = actions.getBoundingClientRect();
+      if (ar.height) bottomGuard = Math.max(26, s.bottom - ar.top + 14);
+    }
+    bottomGuard = Math.min(bottomGuard, s.height * 0.45);
+    const topPad = 14;
+    if (r.bottom > s.bottom - bottomGuard) {
+      scroller.scrollTop += r.bottom - (s.bottom - bottomGuard);
+    } else if (r.top < s.top + topPad) {
+      scroller.scrollTop -= (s.top + topPad - r.top);
+    }
+  }
+  function initViewportHeight() {
+    const root = document.documentElement;
+    const vv = window.visualViewport;
+    let raf = 0;
+    const apply = () => {
+      raf = 0;
+      const height = vv ? vv.height : window.innerHeight;
+      const top = vv ? vv.offsetTop : 0;
+      root.style.setProperty('--vv-height', `${Math.round(height)}px`);
+      root.style.setProperty('--vv-top', `${Math.round(top)}px`);
+      root.classList.toggle('keyboard-open', Boolean(vv && height < window.innerHeight - 120));
+      const active = document.activeElement;
+      if (active && active.closest && active.closest('.modal.is-open .modal-body')) {
+        window.setTimeout(() => ensureModalFieldVisible(active), 70);
+      }
+    };
+    const schedule = () => { if (!raf) raf = window.requestAnimationFrame(apply); };
+    if (vv) {
+      vv.addEventListener('resize', schedule);
+      vv.addEventListener('scroll', schedule);
+    }
+    window.addEventListener('resize', schedule);
+    window.addEventListener('orientationchange', schedule);
+    apply();
+    document.addEventListener('focusin', (e) => {
+      if (!e.target || !e.target.closest || !e.target.closest('.modal.is-open .modal-body')) return;
+      window.setTimeout(() => ensureModalFieldVisible(e.target), 320);
+    });
+  }
   function syncBodyLock() {
     document.body.classList.toggle('modal-open', $$('.modal.is-open').length > 0);
   }
@@ -228,16 +287,22 @@
     if (!el) return;
     el.classList.add('is-open');
     el.setAttribute('aria-hidden', 'false');
+    const body = el.querySelector('.modal-body');
+    if (body) body.scrollTop = 0;
     syncBodyLock();
   }
   function closeModal(target) {
     const el = typeof target === 'string' ? $('#' + target) : target;
     if (!el) return;
+    const active = document.activeElement;
+    if (active && active.closest && active.closest('.modal')) active.blur();
     el.classList.remove('is-open');
     el.setAttribute('aria-hidden', 'true');
     syncBodyLock();
   }
   function closeAllModals() {
+    const active = document.activeElement;
+    if (active && active.closest && active.closest('.modal')) active.blur();
     $$('.modal.is-open').forEach((m) => { m.classList.remove('is-open'); m.setAttribute('aria-hidden', 'true'); });
     syncBodyLock();
   }
@@ -322,6 +387,7 @@
   async function init() {
     bindStaticEvents();
     initTouchFeedback();
+    initViewportHeight();
     fillCaseTemplateOptions();
     registerServiceWorker();
     $('#loginUsername').value = '';
@@ -383,7 +449,7 @@
     $('#btnChangePassword').addEventListener('click', () => {
       $('#passwordForm').reset();
       openModal('passwordModal');
-      setTimeout(() => $('#pwdCurrent').focus(), 120);
+      focusModalField('#pwdCurrent');
     });
 
     $('#passwordForm').addEventListener('submit', async (e) => {
@@ -815,7 +881,7 @@
     }
     $('#apptSaveBtn').textContent = isEdit ? 'حفظ التعديلات' : 'حفظ الموعد';
     openModal('appointmentModal');
-    setTimeout(() => { (isEdit ? $('#apptService') : ($('#apptPatientSelect').value ? $('#apptService') : $('#apptPatientName')))?.focus(); }, 120);
+    focusModalField(isEdit ? '#apptService' : ($('#apptPatientSelect').value ? '#apptService' : '#apptPatientName'));
   }
 
   async function submitAppointment(e) {
@@ -935,7 +1001,7 @@
       } catch (error) { toast(error.message, true); return; }
     }
     openModal('patientModal');
-    setTimeout(() => $('#patFullName').focus(), 120);
+    focusModalField('#patFullName');
   }
 
   async function submitPatient(e) {
@@ -1405,7 +1471,7 @@
       await fillReportAppointments(patientId, appointmentId || '');
     }
     openModal('reportModal');
-    setTimeout(() => { (isEdit ? $('#repTitle') : $('#repPatientSelect'))?.focus(); }, 120);
+    focusModalField(isEdit ? '#repTitle' : '#repPatientSelect');
   }
 
   function onCaseTemplateChange() {
