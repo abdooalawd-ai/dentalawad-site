@@ -5,8 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0B2B2A">
   <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="عيادة العوض">
+  <meta name="application-name" content="عيادة العوض">
   <title>لوحة إدارة العيادة | د. عبدالله العوض</title>
+  <link rel="manifest" href="/admin/manifest.webmanifest">
   <link rel="icon" href="/admin-assets/favicon.svg" type="image/svg+xml">
+  <link rel="icon" type="image/png" sizes="192x192" href="/admin-assets/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/admin-assets/apple-touch-icon.png">
   <link rel="stylesheet" href="/admin-assets/admin.css">
 </head>
 <body>
@@ -28,6 +36,10 @@
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4.2L19 9.2 14.8 5 4 15.8V20Z"/><path d="m13.2 6.6 4.2 4.2"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.3 4.3L19 7"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.4l-1.9-5.6L4.5 10.9 10.1 9 12 3.5Z"/><path d="M19 3v3M17.5 4.5h3M5.5 17v3M4 18.5h3"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5h3l1.4-2.2h7.2L17 8.5h3a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9.5a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13.8" r="3.4"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m4 17 4.8-4.6 3.4 3.2 2.6-2.4L20 17.5"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5m0 0L8 9m4-4 4 4M5 19.5h14"/></symbol>
     <symbol id="i-wa" viewBox="0 0 24 24" class="fill"><path d="M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.08-.3-.15-1.26-.46-2.39-1.48-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.6.13-.14.3-.35.45-.52.15-.18.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.61-.91-2.2-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.8.37-.27.3-1.03 1.02-1.03 2.48s1.06 2.87 1.21 3.07c.15.2 2.1 3.2 5.08 4.49.71.3 1.26.49 1.69.62.71.23 1.36.2 1.87.12.57-.08 1.76-.72 2-1.41.25-.7.25-1.29.18-1.41-.08-.13-.28-.2-.58-.35M12.05 21.8h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.74.98 1-3.65-.24-.37a9.86 9.86 0 0 1-1.51-5.26c0-5.45 4.44-9.88 9.89-9.88 2.64 0 5.12 1.03 6.99 2.9a9.83 9.83 0 0 1 2.89 6.99c0 5.45-4.44 9.88-9.88 9.88m8.41-18.3A11.82 11.82 0 0 0 12.05 0C5.5 0 .16 5.34.16 11.89c0 2.1.55 4.14 1.59 5.95L.06 24l6.3-1.65a11.88 11.88 0 0 0 5.69 1.45c6.55 0 11.89-5.34 11.89-11.9 0-3.17-1.24-6.16-3.48-8.4Z"/></symbol>
   </svg>
 
@@ -362,6 +374,10 @@
       </div>
       <form id="reportForm" class="modal-body" novalidate>
         <input type="hidden" id="repId">
+        <div class="field">
+          <label for="repCaseTemplate">تعبئة تلقائية من حالة جاهزة <span class="opt">(اختياري — اختر الحالة وسيُملأ التقرير تلقائياً)</span></label>
+          <select id="repCaseTemplate"><option value="">— اختر حالة من الحالات الشائعة —</option></select>
+        </div>
         <div class="field-row">
           <div class="field">
             <label for="repPatientSelect">المريض *</label>
@@ -388,7 +404,23 @@
         </div>
         <div class="field">
           <label for="repDiagnosis">التشخيص</label>
-          <textarea id="repDiagnosis" rows="2" placeholder="التشخيص السريري..."></textarea>
+          <input type="text" id="repDiagnosis" list="diagnosisSuggestions" autocomplete="off" placeholder="التشخيص السريري... (اكتب أو اختر من الاقتراحات)">
+          <datalist id="diagnosisSuggestions">
+            <option value="تسوس سطحي"></option>
+            <option value="تسوس عميق"></option>
+            <option value="التهاب لبّي حاد"></option>
+            <option value="التهاب لبّي مزمن"></option>
+            <option value="التهاب دواعم السن"></option>
+            <option value="التهاب لثة"></option>
+            <option value="خراج سنّي"></option>
+            <option value="حساسية عاجية"></option>
+            <option value="انكشاف عنق السن"></option>
+            <option value="كسر تاج السن"></option>
+            <option value="فقدان سن / ضرس"></option>
+            <option value="ضرس عقل منطمر"></option>
+            <option value="التهاب حول التاج"></option>
+            <option value="تقرحات فموية متكررة"></option>
+          </datalist>
         </div>
         <div class="field">
           <label for="repTreatment">الإجراءات والعلاج</label>
@@ -407,6 +439,15 @@
             <label for="repNotes">ملاحظات إضافية</label>
             <input type="text" id="repNotes" placeholder="ملاحظات أخرى">
           </div>
+        </div>
+        <div class="ai-bar">
+          <div class="ai-bar-text">
+            <strong><svg class="icon"><use href="#i-spark"/></svg> تحسين الصياغة بالذكاء الاصطناعي</strong>
+            <span>يحسّن شرح الحالة ويصحّح الأخطاء الإملائية دون إضافة معلومات جديدة. راجع النص قبل الحفظ.</span>
+          </div>
+          <button type="button" class="btn btn-ai btn-sm" id="btnAiEnhance">
+            <svg class="icon"><use href="#i-spark"/></svg> تحسين التقرير
+          </button>
         </div>
         <div class="modal-actions">
           <button type="submit" class="btn btn-primary" id="repSaveBtn">حفظ التقرير وإنشاء PDF</button>
@@ -465,6 +506,31 @@
       </div>
     </div>
   </div>
+
+  <div class="modal" id="imageModal" aria-hidden="true">
+    <div class="modal-card modal-card--wide modal-card--image" role="dialog" aria-modal="true" aria-labelledby="imageModalTitle">
+      <div class="modal-head">
+        <h2 id="imageModalTitle">صورة المريض</h2>
+        <button type="button" class="modal-close" data-close-modal aria-label="إغلاق">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="image-viewer">
+          <img id="imageModalImg" src="" alt="صورة المريض" decoding="async">
+        </div>
+        <p class="image-meta" id="imageModalMeta"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-danger" id="imageDeleteBtn" data-action="delete-image">
+            <svg class="icon"><use href="#i-trash"/></svg> حذف الصورة
+          </button>
+          <button type="button" class="btn btn-ghost" data-close-modal>إغلاق</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden inputs used for camera capture / gallery uploads on mobile & desktop -->
+  <input type="file" id="photoCameraInput" accept="image/*" capture="environment" class="visually-hidden-input" tabindex="-1" aria-hidden="true">
+  <input type="file" id="photoGalleryInput" accept="image/*" multiple class="visually-hidden-input" tabindex="-1" aria-hidden="true">
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 

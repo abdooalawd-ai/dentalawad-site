@@ -25,6 +25,89 @@
   };
   const AR_LOCALE = 'ar-SY-u-nu-latn-ca-gregory';
 
+  const CASE_TEMPLATES = [
+    {
+      label: 'تسوس سطحي — حشوة تجميلية',
+      title: 'تقرير طبي',
+      complaint: 'ألم خفيف عند تناول الحلويات أو المشروبات الباردة في أحد الأسنان الخلفية.',
+      diagnosis: 'تسوس سطحي في الطاحن الخلفي دون وصول إلى لب السن.',
+      treatment: 'إزالة التسوس وتنظيف التجويف ثم وضع حشوة تجميلية باللون المطابق للسن مع ضبط الإطباق.',
+      medications: 'Paracetamol 500mg — قرص عند الحاجة للألم.\nتجنّب الأكل القاسي أو اللزج على السن لمدة 24 ساعة.',
+      follow_up: 'مراجعة بعد 6 أشهر أو عند ظهور أي أعراض.',
+      notes: '',
+    },
+    {
+      label: 'التهاب لبّي حاد — معالجة لبية',
+      title: 'تقرير طبي',
+      complaint: 'ألم شديد ونابض في الضرس السفلي الأيمن منذ ثلاثة أيام، يزداد ليلاً وعند تناول المشروبات الباردة.',
+      diagnosis: 'التهاب لبّي حاد مع تسوس عميق.',
+      treatment: 'معالجة لبية في جلستين تحت تخدير موضعي مع وضع حشوة مؤقتة بين الجلستين.',
+      medications: 'Amoxicillin 500mg — كبسولة كل 8 ساعات لمدة 5 أيام.\nIbuprofen 400mg — قرص عند الحاجة للألم بعد الطعام.\nالمضمضة بماء دافئ وملح مرتين يومياً.',
+      follow_up: 'مراجعة بعد أسبوع لتركيب التاج الدائم.',
+      notes: '',
+    },
+    {
+      label: 'قلع سن — تعليمات ما بعد القلع',
+      title: 'تقرير طبي',
+      complaint: 'ألم شديد وتورم حول الضرس مع صعوبة في المضغ.',
+      diagnosis: 'خراب واسع في الضرس يستدعي القلع.',
+      treatment: 'قلع الضرس تحت تخدير موضعي مع تنظيف المنطقة ووضع شاش ضاغط.',
+      medications: 'Amoxicillin 500mg — كبسولة كل 8 ساعات لمدة 5 أيام.\nIbuprofen 400mg — قرص عند الحاجة للألم بعد الطعام.\nوضع كمادات باردة من الخارج لمدة 15 دقيقة كل ساعة في اليوم الأول.',
+      follow_up: 'مراجعة بعد أسبوع لإزالة الخيوط وفحص مكان القلع.',
+      notes: 'تجنّب المضمضة القوية والتدخين والبصق لمدة 24 ساعة.',
+    },
+    {
+      label: 'التهاب لثة — تنظيف الجير',
+      title: 'تقرير طبي',
+      complaint: 'نزيف بسيط في اللثة عند تنظيف الأسنان وانبعاث رائحة فم كريهة.',
+      diagnosis: 'التهاب لثة بسيط بسبب تراكم الجير والكلس.',
+      treatment: 'تنظيف الأسنان وإزالة الجير والكلس فوق وتحت اللثة مع تلميع الأسطح.',
+      medications: 'مضمضة الكلورهيكسيدين 0.12% — مرتان يومياً لمدة أسبوع.\nاستخدام فرشاة ناعمة ومعجون مخصص للثة.',
+      follow_up: 'مراجعة بعد شهر لتقييم التئام اللثة.',
+      notes: '',
+    },
+    {
+      label: 'زراعة أسنان — مراجعة أولى',
+      title: 'تقرير طبي',
+      complaint: 'فقدان أحد الأضراس الخلفية وصعوبة في المضغ على الجهة المصابة.',
+      diagnosis: 'فقدان سن خلفي مع عظم كافٍ للزراعة.',
+      treatment: 'فحص سريري وصور شعاعية لتقييم العظم، ثم تخطيط موضع الزراعة وشرح خطة العلاج للمريض.',
+      medications: 'Amoxicillin 500mg — كبسولة كل 8 ساعات لمدة 5 أيام بعد الزراعة.\nIbuprofen 400mg — عند الحاجة للألم.\nمضمضة الكلورهيكسيدين 0.12% — مرتان يومياً.',
+      follow_up: 'مراجعة بعد أسبوع، ثم بعد 3 أشهر لتركيب التاج.',
+      notes: '',
+    },
+    {
+      label: 'حساسية أسنان — انكشاف عنق السن',
+      title: 'تقرير طبي',
+      complaint: 'ألم حاد قصير عند تناول البارد أو الحلو في أحد الأسنان الأمامية.',
+      diagnosis: 'حساسية عاجية بسبب انكشاف عنق السن.',
+      treatment: 'تطبيق طلاء معالج للحساسية على منطقة انكشاف العاج وتلميع السن.',
+      medications: 'معجون أسنان مخصص للحساسية — مرتان يومياً.\nتجنّب المشروبات شديدة البرودة أو الحمضية مؤقتاً.',
+      follow_up: 'مراجعة بعد أسبوعين لتقييم استمرار الحساسية.',
+      notes: '',
+    },
+    {
+      label: 'كسر سن — ترميم تجميلي',
+      title: 'تقرير طبي',
+      complaint: 'كسر في الحافة الأمامية للسن العلوي بعد سقوط بسيط دون ألم شديد.',
+      diagnosis: 'كسر في تاج السن الأمامي دون انكشاف اللب.',
+      treatment: 'تنظيف وتخريش الحافة المكسورة ثم ترميمها بحشوة تجميلية وتلميع السطح.',
+      medications: 'Ibuprofen 400mg — عند الحاجة للألم.\nتجنّب قضم الأطعمة القاسية بالسن لمدة أسبوع.',
+      follow_up: 'مراجعة بعد أسبوع لفحص الترميم.',
+      notes: '',
+    },
+    {
+      label: 'التهاب دواعم السن — علاج غير جراحي',
+      title: 'تقرير طبي',
+      complaint: 'تخلخل بسيط في الأسنان وتراجع في اللثة مع نزيف عند المضغ.',
+      diagnosis: 'التهاب دواعم السن الخفيف إلى المتوسط.',
+      treatment: 'تنظيف وتنعيم الجذور تحت اللثة مع تثقيف المريض حول طريقة تفريش الأسنان.',
+      medications: 'مضمضة الكلورهيكسيدين 0.12% — مرتان يومياً لمدة أسبوع.\nاستخدام فرشاة ناعمة والخيط السني يومياً.',
+      follow_up: 'مراجعة بعد 4 أسابيع لتقييم الاستجابة.',
+      notes: '',
+    },
+  ];
+
   const state = {
     csrf: '',
     username: '',
@@ -39,6 +122,9 @@
     share: null,
     confirmAction: null,
     searchTimers: {},
+    lightbox: null,
+    photoTargetPatient: null,
+    enhancing: false,
   };
 
   /* ------------------------------------------------------------------ utils */
@@ -187,8 +273,28 @@
 
   async function init() {
     bindStaticEvents();
+    fillCaseTemplateOptions();
+    registerServiceWorker();
     $('#loginUsername').value = '';
     await checkSession();
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    try {
+      navigator.serviceWorker.register('/admin/sw.js', { scope: '/admin' }).catch(() => {});
+    } catch (e) { /* PWA offline shell is optional */ }
+  }
+
+  function fillCaseTemplateOptions() {
+    const sel = $('#repCaseTemplate');
+    if (!sel || sel.options.length > 1) return;
+    CASE_TEMPLATES.forEach((tpl, idx) => {
+      const opt = document.createElement('option');
+      opt.value = String(idx);
+      opt.textContent = tpl.label;
+      sel.append(opt);
+    });
   }
 
   function bindStaticEvents() {
@@ -279,6 +385,10 @@
 
     $('#apptPatientSelect').addEventListener('change', onApptPatientChange);
     $('#repPatientSelect').addEventListener('change', () => fillReportAppointments($('#repPatientSelect').value, ''));
+    $('#repCaseTemplate').addEventListener('change', onCaseTemplateChange);
+    $('#btnAiEnhance').addEventListener('click', enhanceReportWithAI);
+    $('#photoCameraInput').addEventListener('change', onPhotoInputChange);
+    $('#photoGalleryInput').addEventListener('change', onPhotoInputChange);
 
     // forms
     $('#appointmentForm').addEventListener('submit', submitAppointment);
@@ -698,6 +808,12 @@
         </div>
       </div>`).join('') : emptyBox('لا توجد تقارير لهذا المريض');
 
+    const images = data.images || [];
+    const photosHtml = images.length ? images.map((img) => `
+      <button type="button" class="photo-thumb" data-action="view-image" data-id="${img.id}" data-patient-id="${p.id}" title="عرض الصورة">
+        <img src="/api/admin/patients/${p.id}/images/${img.id}" alt="صورة المريض ${esc(img.original_name || '')}" loading="lazy" decoding="async">
+      </button>`).join('') : '';
+
     $('#detailBody').innerHTML = `
       <div class="detail-head">
         <div class="avatar" aria-hidden="true">${esc((p.full_name || '؟').trim().charAt(0))}</div>
@@ -715,9 +831,152 @@
       </div>
       <div class="info-grid">${info}</div>
       ${alerts.join('')}
+      <div class="detail-section">
+        <h4>الصور والتصوير (${images.length})</h4>
+        <div class="photo-actions">
+          <button type="button" class="btn btn-soft btn-sm" data-action="capture-photo" data-patient-id="${p.id}"><svg class="icon"><use href="#i-camera"/></svg> تصوير بالكاميرا</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="upload-photo" data-patient-id="${p.id}"><svg class="icon"><use href="#i-image"/></svg> رفع من المعرض / الملفات</button>
+        </div>
+        ${images.length ? `<div class="photo-grid">${photosHtml}</div>` : '<div class="photo-empty">لا توجد صور محفوظة لهذا المريض. يمكنك التقاط صورة بالكاميرا أو رفع صور الأشعة والصور السريرية من المعرض.</div>'}
+      </div>
       <div class="detail-section"><h4>المواعيد (${appts.length})</h4>${apptHtml}</div>
       <div class="detail-section"><h4>التقارير الطبية (${reports.length})</h4>${repHtml}</div>`;
     if (!keepOpen) openModal('patientDetailModal');
+  }
+
+  /* ------------------------------------------------------------------ patient photos */
+  async function compressImageForUpload(file) {
+    if (!file || !file.type || !file.type.startsWith('image/')) return file;
+    return new Promise((resolve) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 1600;
+          const srcW = img.naturalWidth || 1;
+          const srcH = img.naturalHeight || 1;
+          const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+          const w = Math.max(1, Math.round(srcW * scale));
+          const h = Math.max(1, Math.round(srcH * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          canvas.toBlob((blob) => {
+            URL.revokeObjectURL(url);
+            if (blob && blob.size > 0) {
+              const base = (file.name || 'photo').replace(/\.[^.]+$/, '') || 'photo';
+              resolve(new File([blob], `${base}.jpg`, { type: 'image/jpeg' }));
+            } else {
+              resolve(file);
+            }
+          }, 'image/jpeg', 0.84);
+        } catch (e) {
+          URL.revokeObjectURL(url);
+          resolve(file);
+        }
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+      img.src = url;
+    });
+  }
+
+  function openPhotoPicker(patientId, mode) {
+    state.photoTargetPatient = Number(patientId);
+    const input = mode === 'camera' ? $('#photoCameraInput') : $('#photoGalleryInput');
+    if (!input) return;
+    input.value = '';
+    input.click();
+  }
+
+  async function onPhotoInputChange(e) {
+    const input = e.currentTarget;
+    const files = Array.from(input.files || []);
+    input.value = '';
+    if (!files.length) return;
+    const patientId = state.photoTargetPatient
+      || (state.patientDetail && state.patientDetail.patient && state.patientDetail.patient.id);
+    if (!patientId) { toast('افتح ملف المريض أولاً.', true); return; }
+    await uploadPatientImages(patientId, files);
+  }
+
+  async function uploadPatientImages(patientId, files) {
+    const pid = Number(patientId);
+    if (!pid || !files || !files.length) return;
+    let done = 0;
+    let failed = 0;
+    let lastError = '';
+    toast(files.length > 1 ? `جارٍ رفع الصور... (0/${files.length})` : 'جارٍ رفع الصورة...');
+    for (const original of files) {
+      try {
+        const prepared = await compressImageForUpload(original);
+        const fd = new FormData();
+        fd.append('file', prepared, prepared.name || 'photo.jpg');
+        let res;
+        try {
+          res = await fetch(`/api/admin/patients/${pid}/images`, {
+            method: 'POST',
+            headers: { Accept: 'application/json', 'X-CSRF-Token': state.csrf },
+            credentials: 'same-origin',
+            body: fd,
+          });
+        } catch (netErr) {
+          throw new Error('تعذّر الاتصال بالخادم أثناء رفع الصورة.');
+        }
+        let data = {};
+        try { data = await res.json(); } catch (e) { data = {}; }
+        if (res.status === 401) {
+          showLogin(data.error || 'انتهت الجلسة. يرجى تسجيل الدخول مرة أخرى.');
+          return;
+        }
+        if (!res.ok) throw new Error(data.error || 'تعذّر رفع الصورة.');
+        done += 1;
+        if (files.length > 1) toast(`جارٍ رفع الصور... (${done}/${files.length})`);
+      } catch (error) {
+        failed += 1;
+        lastError = error.message || 'تعذّر رفع الصورة.';
+      }
+    }
+    if (done && failed) toast(`تم رفع ${done} صورة، وتعذّر رفع ${failed}. ${lastError}`, true);
+    else if (done) toast(done > 1 ? `تم رفع ${done} صور بنجاح.` : 'تم رفع الصورة بنجاح.');
+    else if (failed) toast(lastError || 'تعذّر رفع الصورة.', true);
+    if (done && state.patientDetail && Number(state.patientDetail.patient.id) === pid) {
+      try { await openPatientDetail(pid, { keepOpen: true }); } catch (e) { /* ignore */ }
+    }
+  }
+
+  function openPatientImage(patientId, imageId) {
+    const data = state.patientDetail;
+    if (!data || Number(data.patient.id) !== Number(patientId)) return;
+    const img = (data.images || []).find((x) => Number(x.id) === Number(imageId));
+    if (!img) return;
+    state.lightbox = { patientId: Number(patientId), image: img };
+    $('#imageModalTitle').textContent = `صورة المريض — ${data.patient.full_name}`;
+    const imgEl = $('#imageModalImg');
+    imgEl.src = `/api/admin/patients/${patientId}/images/${imageId}`;
+    imgEl.alt = `صورة ${data.patient.full_name}`;
+    const sizeText = img.size ? `${Math.max(1, Math.round(img.size / 1024))} كيلوبايت` : '';
+    $('#imageModalMeta').textContent = [fmtDateTime(img.created_at), img.original_name || '', sizeText].filter(Boolean).join(' · ');
+    const delBtn = $('#imageDeleteBtn');
+    delBtn.dataset.id = String(imageId);
+    delBtn.dataset.patientId = String(patientId);
+    openModal('imageModal');
+  }
+
+  function deletePatientImage(patientId, imageId) {
+    confirmDialog('هل تريد حذف هذه الصورة نهائياً؟ لا يمكن التراجع عن هذا الإجراء.', async () => {
+      try {
+        await api(`/api/admin/patients/${patientId}/images/${imageId}`, { method: 'DELETE' });
+        closeModal('imageModal');
+        state.lightbox = null;
+        toast('تم حذف الصورة.');
+        if (state.patientDetail && Number(state.patientDetail.patient.id) === Number(patientId)) {
+          await openPatientDetail(patientId, { keepOpen: true });
+        }
+      } catch (error) { toast(error.message, true); }
+    });
   }
 
   /* ------------------------------------------------------------------ reports */
@@ -775,7 +1034,9 @@
 
   async function openReportModal({ reportId = null, patientId = null, appointmentId = null } = {}) {
     await ensurePatients(true).catch(() => {});
+    fillCaseTemplateOptions();
     const form = $('#reportForm'); form.reset();
+    $('#repCaseTemplate').value = '';
     const isEdit = Boolean(reportId);
     $('#repId').value = '';
     $('#reportModalTitle').textContent = isEdit ? 'تعديل التقرير الطبي' : 'تقرير طبي جديد';
@@ -814,6 +1075,76 @@
     }
     openModal('reportModal');
     setTimeout(() => { (isEdit ? $('#repTitle') : $('#repPatientSelect'))?.focus(); }, 120);
+  }
+
+  function onCaseTemplateChange() {
+    const sel = $('#repCaseTemplate');
+    const idx = sel.value;
+    if (idx === '') return;
+    const tpl = CASE_TEMPLATES[Number(idx)];
+    sel.value = '';
+    if (!tpl) return;
+    const fieldIds = ['repComplaint', 'repDiagnosis', 'repTreatment', 'repMedications', 'repFollowUp', 'repNotes'];
+    const hasContent = fieldIds.some((id) => $('#' + id).value.trim());
+    const apply = () => {
+      $('#repTitle').value = tpl.title || 'تقرير طبي';
+      $('#repComplaint').value = tpl.complaint || '';
+      $('#repDiagnosis').value = tpl.diagnosis || '';
+      $('#repTreatment').value = tpl.treatment || '';
+      $('#repMedications').value = tpl.medications || '';
+      $('#repFollowUp').value = tpl.follow_up || '';
+      $('#repNotes').value = tpl.notes || '';
+      toast('تمت تعبئة التقرير تلقائياً من الحالة المختارة. يمكنك تعديل النص قبل الحفظ.');
+    };
+    if (hasContent) confirmDialog('سيتم استبدال محتوى التقرير الحالي ببيانات الحالة المختارة. هل تريد المتابعة؟', apply);
+    else apply();
+  }
+
+  function collectReportClinicalFields() {
+    return {
+      complaint: $('#repComplaint').value.trim(),
+      diagnosis: $('#repDiagnosis').value.trim(),
+      treatment: $('#repTreatment').value.trim(),
+      medications: $('#repMedications').value.trim(),
+      follow_up: $('#repFollowUp').value.trim(),
+      notes: $('#repNotes').value.trim(),
+    };
+  }
+
+  async function enhanceReportWithAI() {
+    if (state.enhancing) return;
+    const fields = collectReportClinicalFields();
+    if (!Object.values(fields).some((v) => v)) {
+      toast('اكتب الشكوى أو التشخيص أو العلاج أولاً، ثم اضغط «تحسين التقرير».', true);
+      return;
+    }
+    const btn = $('#btnAiEnhance');
+    const oldHtml = btn.innerHTML;
+    state.enhancing = true;
+    btn.disabled = true;
+    btn.textContent = 'جارٍ التحسين...';
+    try {
+      const data = await api('/api/admin/ai/enhance', { method: 'POST', body: { fields } });
+      const out = data.fields || {};
+      const map = {
+        complaint: '#repComplaint',
+        diagnosis: '#repDiagnosis',
+        treatment: '#repTreatment',
+        medications: '#repMedications',
+        follow_up: '#repFollowUp',
+        notes: '#repNotes',
+      };
+      Object.entries(map).forEach(([key, sel]) => {
+        if (typeof out[key] === 'string') $(sel).value = out[key];
+      });
+      toast('تم تحسين نص التقرير وتصحيح الأخطاء الإملائية. راجع التعديلات قبل الحفظ.');
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      state.enhancing = false;
+      btn.disabled = false;
+      btn.innerHTML = oldHtml;
+    }
   }
 
   async function submitReport(e) {
@@ -1016,6 +1347,22 @@
         case 'view-patient':
           await openPatientDetail(patientId);
           break;
+        case 'capture-photo':
+          openPhotoPicker(patientId, 'camera');
+          break;
+        case 'upload-photo':
+          openPhotoPicker(patientId, 'gallery');
+          break;
+        case 'view-image':
+          openPatientImage(patientId, id);
+          break;
+        case 'delete-image': {
+          const lb = state.lightbox;
+          const pid = lb ? lb.patientId : patientId;
+          const iid = lb ? lb.image.id : id;
+          if (pid && iid) deletePatientImage(pid, iid);
+          break;
+        }
         case 'edit-patient':
           if ($('#patientDetailModal').classList.contains('is-open')) closeModal('patientDetailModal');
           await openPatientModal(id);

@@ -2,15 +2,20 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import re
 import secrets
+import shutil
 import sqlite3
+import urllib.error
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from typing import Any
 
 from flask import Flask, Response, g, jsonify, make_response, render_template, request, send_file, send_from_directory, session
+from PIL import Image, ImageOps, UnidentifiedImageError
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -41,7 +46,7 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=env_bool("SESSION_COOKIE_SECURE", True),
     PERMANENT_SESSION_LIFETIME=timedelta(days=7),
-    MAX_CONTENT_LENGTH=1024 * 1024,
+    MAX_CONTENT_LENGTH=14 * 1024 * 1024,
     JSON_AS_ASCII=False,
 )
 app.json.ensure_ascii = False
@@ -65,6 +70,17 @@ DEFAULT_SERVICES = [
 ]
 MAX_LOGIN_ATTEMPTS = 8
 LOGIN_WINDOW_MINUTES = 15
+
+# Patient photos / camera uploads
+UPLOAD_DIR = os.path.join(db.DATA_DIR, "uploads")
+PHOTO_MAX_BYTES = 8 * 1024 * 1024
+PHOTO_MAX_DIM = 2048
+
+# Optional AI report enhancement (OpenAI-compatible chat completions endpoint)
+AI_API_KEY = (os.environ.get("AI_API_KEY") or os.environ.get("OPENAI_API_KEY") or "").strip()
+AI_BASE_URL = (os.environ.get("AI_BASE_URL") or os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
+AI_MODEL = (os.environ.get("AI_MODEL") or os.environ.get("OPENAI_MODEL") or "gpt-4o-mini").strip()
+AI_TIMEOUT_SECONDS = 45
 
 db.init_db()
 db.seed_admin()
@@ -158,7 +174,7 @@ def add_headers(response: Response):
         response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
     if path == "/admin" or path.startswith("/admin/"):
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+            "default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; "
             "connect-src 'self'; font-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
         )
     return response
@@ -197,6 +213,25 @@ def admin_page():
 @app.get("/admin-assets/<path:filename>")
 def admin_assets(filename: str):
     return send_from_directory(os.path.join(BASE_DIR, "static"), filename, max_age=3600)
+
+
+@app.get("/admin/manifest.webmanifest")
+def admin_manifest():
+    return send_from_directory(
+        os.path.join(BASE_DIR, "static"), "manifest.webmanifest",
+        mimetype="application/manifest+json", max_age=0,
+    )
+
+
+@app.get("/admin/sw.js")
+def admin_service_worker():
+    resp = send_from_directory(
+        os.path.join(BASE_DIR, "static"), "sw.js",
+        mimetype="application/javascript", max_age=0,
+    )
+    resp.headers["Service-Worker-Allowed"] = "/admin"
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return resp
 
 
 @app.get("/favicon.ico")
@@ -393,7 +428,11 @@ def get_patient(patient_id: int):
                FROM reports r WHERE r.patient_id = ? ORDER BY r.visit_date DESC, r.id DESC""",
             (db.now_utc(), patient_id),
         ).fetchall())
-        return jsonify({"patient": dict(patient), "appointments": appointments, "reports": reports})
+        images = db.rows_to_list(conn.execute(
+            "SELECT id, patient_id, original_name, mime, size, created_at FROM patient_images WHERE patient_id = ? ORDER BY id DESC",
+            (patient_id,),
+        ).fetchall())
+        return jsonify({"patient": dict(patient), "appointments": appointments, "reports": reports, "images": images})
     finally:
         conn.close()
 
@@ -410,9 +449,118 @@ def delete_patient(patient_id: int):
         conn.execute("DELETE FROM appointments WHERE patient_id = ?", (patient_id,))
         conn.execute("DELETE FROM patients WHERE id = ?", (patient_id,))
         conn.commit()
-        return jsonify({"ok": True})
     finally:
         conn.close()
+    shutil.rmtree(_patient_upload_dir(patient_id), ignore_errors=True)
+    return jsonify({"ok": True})
+
+
+# ---------------------------------------------------------------------------
+# Patient photos (camera / gallery uploads)
+# ---------------------------------------------------------------------------
+def _patient_upload_dir(patient_id: int) -> str:
+    return os.path.join(UPLOAD_DIR, f"p{int(patient_id)}")
+
+
+def _normalize_photo(raw: bytes) -> tuple[bytes, int, int]:
+    """Validate, auto-orient, strip metadata, resize and re-encode as JPEG."""
+    try:
+        with Image.open(io.BytesIO(raw)) as im:
+            im.load()
+            im = ImageOps.exif_transpose(im)
+            if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+                rgba = im.convert("RGBA")
+                bg = Image.new("RGB", rgba.size, (255, 255, 255))
+                bg.paste(rgba, mask=rgba.split()[-1])
+                im = bg
+            elif im.mode != "RGB":
+                im = im.convert("RGB")
+            im.thumbnail((PHOTO_MAX_DIM, PHOTO_MAX_DIM), Image.Resampling.LANCZOS)
+            out = io.BytesIO()
+            im.save(out, format="JPEG", quality=86, optimize=True)
+            return out.getvalue(), im.width, im.height
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise ValueError("invalid image") from exc
+
+
+@app.post("/api/admin/patients/<int:patient_id>/images")
+@admin_required
+def upload_patient_image(patient_id: int):
+    conn = db.connect()
+    try:
+        if not conn.execute("SELECT id FROM patients WHERE id = ?", (patient_id,)).fetchone():
+            return api_error("المريض غير موجود.", 404)
+        upload = request.files.get("file")
+        if upload is None:
+            return api_error("يرجى اختيار صورة للرفع.")
+        raw = upload.read(PHOTO_MAX_BYTES + 1)
+        if not raw:
+            return api_error("الملف فارغ.")
+        if len(raw) > PHOTO_MAX_BYTES:
+            return api_error("حجم الصورة كبير جداً. الحد الأقصى 8 ميغابايت.", 413)
+        try:
+            normalized, _width, _height = _normalize_photo(raw)
+        except ValueError:
+            return api_error("الملف المختار ليس صورة صالحة. استخدم صور JPG أو PNG أو WebP.", 400)
+        original = clean(upload.filename, 180) or "photo.jpg"
+        filename = secrets.token_hex(16) + ".jpg"
+        folder = _patient_upload_dir(patient_id)
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, filename), "wb") as fh:
+            fh.write(normalized)
+        cur = conn.execute(
+            "INSERT INTO patient_images (patient_id, filename, original_name, mime, size, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (patient_id, filename, original, "image/jpeg", len(normalized), db.now_utc()),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT id, patient_id, original_name, mime, size, created_at FROM patient_images WHERE id = ?",
+            (cur.lastrowid,),
+        ).fetchone()
+        return jsonify({"image": dict(row)}), 201
+    finally:
+        conn.close()
+
+
+@app.get("/api/admin/patients/<int:patient_id>/images/<int:image_id>")
+@admin_required
+def get_patient_image(patient_id: int, image_id: int):
+    conn = db.connect()
+    try:
+        row = conn.execute(
+            "SELECT filename, mime FROM patient_images WHERE id = ? AND patient_id = ?",
+            (image_id, patient_id),
+        ).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        return api_error("الصورة غير موجودة.", 404)
+    path = os.path.join(_patient_upload_dir(patient_id), row["filename"])
+    if not os.path.isfile(path):
+        return api_error("الصورة غير موجودة.", 404)
+    return send_file(path, mimetype=row["mime"] or "image/jpeg", max_age=0)
+
+
+@app.delete("/api/admin/patients/<int:patient_id>/images/<int:image_id>")
+@admin_required
+def delete_patient_image(patient_id: int, image_id: int):
+    conn = db.connect()
+    try:
+        row = conn.execute(
+            "SELECT filename FROM patient_images WHERE id = ? AND patient_id = ?",
+            (image_id, patient_id),
+        ).fetchone()
+        if not row:
+            return api_error("الصورة غير موجودة.", 404)
+        conn.execute("DELETE FROM patient_images WHERE id = ?", (image_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    try:
+        os.remove(os.path.join(_patient_upload_dir(patient_id), row["filename"]))
+    except FileNotFoundError:
+        pass
+    return jsonify({"ok": True})
 
 
 @app.patch("/api/admin/patients/<int:patient_id>")
@@ -716,6 +864,176 @@ def _validate_report_payload(data: dict[str, Any], *, partial: bool) -> tuple[di
         if not is_valid_date(out["visit_date"]):
             return out, "تاريخ الزيارة غير صحيح."
     return out, None
+
+
+# ---------------------------------------------------------------------------
+# AI report enhancement (optional; requires AI_API_KEY)
+# ---------------------------------------------------------------------------
+class AiServiceError(Exception):
+    pass
+
+
+class _AiBadRequest(AiServiceError):
+    pass
+
+
+def _ai_endpoint() -> str:
+    if AI_BASE_URL.endswith("/chat/completions"):
+        return AI_BASE_URL
+    return AI_BASE_URL + "/chat/completions"
+
+
+def _ai_request(payload: dict[str, Any]) -> dict[str, Any]:
+    req = urllib.request.Request(
+        _ai_endpoint(),
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": f"Bearer {AI_API_KEY}",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=AI_TIMEOUT_SECONDS) as resp:
+            raw = resp.read(2 * 1024 * 1024)
+            data = json.loads(raw.decode("utf-8", errors="replace"))
+            if not isinstance(data, dict):
+                raise ValueError("unexpected response")
+            return data
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = exc.read(1500).decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        print(f"AI request failed: HTTP {exc.code}: {detail[:300]}", flush=True)
+        if exc.code == 400:
+            raise _AiBadRequest("bad request") from exc
+        if exc.code in (401, 403):
+            raise AiServiceError("مفتاح خدمة الذكاء الاصطناعي غير صحيح أو منتهي الصلاحية.") from exc
+        if exc.code == 429:
+            raise AiServiceError("خدمة الذكاء الاصطناعي مشغولة حالياً. حاول مرة أخرى بعد قليل.") from exc
+        raise AiServiceError("تعذّر الاتصال بخدمة الذكاء الاصطناعي حالياً. حاول مرة أخرى.") from exc
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        raise AiServiceError("تعذّر الاتصال بخدمة الذكاء الاصطناعي. تحقق من الاتصال وحاول مرة أخرى.") from exc
+
+
+def _ai_message_text(data: dict[str, Any]) -> str:
+    try:
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise AiServiceError("تعذّر قراءة استجابة خدمة الذكاء الاصطناعي. حاول مرة أخرى.") from exc
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, dict) and isinstance(item.get("text"), str):
+                parts.append(item["text"])
+            elif isinstance(item, str):
+                parts.append(item)
+        content = "\n".join(parts)
+    if not isinstance(content, str) or not content.strip():
+        raise AiServiceError("تعذّر قراءة استجابة خدمة الذكاء الاصطناعي. حاول مرة أخرى.")
+    return content
+
+
+def _parse_ai_json(text: str) -> dict[str, Any] | None:
+    cleaned = re.sub(r"^```(?:json)?\s*", "", str(text or "").strip(), flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*```$", "", cleaned)
+    try:
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, dict):
+            return parsed
+    except (ValueError, TypeError):
+        pass
+    start, end = cleaned.find("{"), cleaned.rfind("}")
+    if start != -1 and end > start:
+        try:
+            parsed = json.loads(cleaned[start:end + 1])
+            if isinstance(parsed, dict):
+                return parsed
+        except (ValueError, TypeError):
+            pass
+    return None
+
+
+AI_TEXT_LIMITS = {
+    "complaint": 4000,
+    "diagnosis": 4000,
+    "treatment": 5000,
+    "medications": 4000,
+    "follow_up": 1500,
+    "notes": 3000,
+}
+
+
+@app.post("/api/admin/ai/enhance")
+@admin_required
+def ai_enhance_report():
+    if not AI_API_KEY:
+        return api_error("خدمة التحسين بالذكاء الاصطناعي غير مفعّلة حالياً. أضف مفتاح API (AI_API_KEY) في إعدادات الخادم ثم أعد التشغيل.", 503)
+    data = json_body()
+    fields = data.get("fields") if isinstance(data.get("fields"), dict) else {}
+    source = {key: clean(fields.get(key), limit) for key, limit in AI_TEXT_LIMITS.items()}
+    active = {key: value for key, value in source.items() if value}
+    if not active:
+        return api_error("لا يوجد نص لتحسينه. اكتب الشكوى أو التشخيص أولاً.")
+
+    system_prompt = (
+        "أنت مساعد طبي خبير في طب الأسنان يساعد الطبيب على تحسين صياغة تقريره الطبي باللغة العربية. "
+        "أعد صياغة الحقول المعطاة فقط: صحّح الأخطاء الإملائية والنحوية، وحسّن وضوح وترتيب شرح الحالة والتشخيص والعلاج والتعليمات بأسلوب طبي مهني وطبيعي ومختصر. "
+        "قواعد مهمة: لا تضف أي معلومة أو تشخيص أو دواء أو جرعة أو مدة علاج غير موجودة في النص الأصلي، ولا تحذف أي معلومة مهمة، "
+        "وحافظ على أسماء الأدوية والجرعات والأرقام كما هي، ولا تذكر اسم المريض أو أي بيانات شخصية. "
+        "أعد النتيجة بصيغة JSON فقط بدون أي شرح إضافي، وبالمفاتيح التالية فقط للحقول التي تحتوي نصاً: "
+        + ", ".join(active.keys())
+    )
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": json.dumps({"report_fields": active}, ensure_ascii=False)},
+    ]
+    payload: dict[str, Any] = {
+        "model": AI_MODEL,
+        "messages": messages,
+        "temperature": 0.2,
+        "response_format": {"type": "json_object"},
+    }
+    try:
+        try:
+            response_data = _ai_request(payload)
+        except _AiBadRequest:
+            # Some OpenAI-compatible providers do not support response_format.
+            payload.pop("response_format", None)
+            response_data = _ai_request(payload)
+    except AiServiceError as exc:
+        return api_error(str(exc), 502)
+
+    try:
+        content = _ai_message_text(response_data)
+    except AiServiceError as exc:
+        return api_error(str(exc), 502)
+    parsed = _parse_ai_json(content)
+    if parsed is None:
+        return api_error("تعذّر قراءة استجابة خدمة الذكاء الاصطناعي. حاول مرة أخرى.", 502)
+    for wrapper in ("fields", "report_fields", "report"):
+        if isinstance(parsed.get(wrapper), dict):
+            parsed = parsed[wrapper]
+            break
+
+    enhanced: dict[str, str] = {}
+    for key, original in source.items():
+        if not original:
+            enhanced[key] = ""
+            continue
+        value = parsed.get(key)
+        if isinstance(value, list):
+            value = "\n".join(str(item) for item in value if isinstance(item, (str, int, float)))
+        if isinstance(value, str) and value.strip():
+            enhanced[key] = clean(value, AI_TEXT_LIMITS[key])
+        else:
+            enhanced[key] = original
+    if not any(parsed.get(key) for key in active):
+        return api_error("تعذّر قراءة استجابة خدمة الذكاء الاصطناعي. حاول مرة أخرى.", 502)
+    return jsonify({"ok": True, "fields": enhanced, "model": AI_MODEL})
 
 
 @app.get("/api/admin/reports")

@@ -1,0 +1,29 @@
+{
+  "id": "/admin",
+  "name": "لوحة إدارة العيادة — د. عبدالله العوض",
+  "short_name": "عيادة العوض",
+  "description": "إدارة المرضى والمواعيد والتقارير الطبية لعيادة الدكتور عبدالله العوض",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/admin",
+  "scope": "/admin",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#F3F6F4",
+  "theme_color": "#0B2B2A",
+  "icons": [
+    {
+      "src": "/admin-assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/admin-assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
