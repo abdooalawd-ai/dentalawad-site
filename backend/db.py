@@ -33,12 +33,45 @@ def add_days_iso(days: int) -> str:
     return (datetime.now(timezone.utc) + timedelta(days=days)).replace(microsecond=0).isoformat()
 
 
+_SEARCH_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+_SEARCH_DIACRITICS = re.compile(r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]")
+_SEARCH_LETTERS = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ؤ": "و", "ئ": "ي", "ى": "ي", "ة": "ه", "ۀ": "ه", "ک": "ك", "ی": "ي"})
+
+
+def normalize_search_text(value: Any) -> str:
+    """Normalize Arabic/Latin text for forgiving name and code search."""
+    text = str(value or "").translate(_SEARCH_DIGITS)
+    text = _SEARCH_DIACRITICS.sub("", text)
+    text = text.translate(_SEARCH_LETTERS)
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def search_tokens(value: str) -> list[str]:
+    return [token for token in normalize_search_text(value).split(" ") if token][:8]
+
+
+def search_digits(value: str) -> str:
+    """Turn a phone-like query into international digits; return '' for text queries."""
+    text = str(value or "").translate(_SEARCH_DIGITS).strip()
+    if not text or not re.fullmatch(r"[\d\s+().\-]+", text):
+        return ""
+    digits = re.sub(r"\D", "", text)
+    if not digits:
+        return ""
+    if digits.startswith("00"):
+        digits = digits[2:]
+    if digits.startswith("0") and len(digits) >= 3:
+        digits = "963" + digits[1:]
+    return digits
+
+
 def connect() -> sqlite3.Connection:
     os.makedirs(DATA_DIR, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 8000")
+    conn.create_function("ar_norm", 1, normalize_search_text, deterministic=True)
     return conn
 
 

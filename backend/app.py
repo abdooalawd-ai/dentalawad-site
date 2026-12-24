@@ -137,6 +137,36 @@ def page_count(total: int, per_page: int) -> int:
     return max(1, (int(total) + per_page - 1) // per_page)
 
 
+def search_clause(q: str, text_cols: list[str], phone_cols: list[str] | None = None) -> tuple[str, list[Any]]:
+    """Build a forgiving search clause: normalized Arabic text tokens and/or phone digits."""
+    raw = clean(q, 80)
+    if not raw:
+        return "", []
+    phone_cols = phone_cols or []
+    digits = db.search_digits(raw)
+    if digits:
+        parts: list[str] = []
+        params: list[Any] = []
+        if phone_cols:
+            for col in phone_cols:
+                parts.append(f"REPLACE(COALESCE({col}, ''), ' ', '') LIKE ?")
+                params.append(f"%{digits}%")
+        norm_raw = db.normalize_search_text(raw)
+        for col in text_cols:
+            parts.append(f"ar_norm({col}) LIKE ?")
+            params.append(f"%{norm_raw}%")
+        return "(" + " OR ".join(parts) + ")", params
+    tokens = db.search_tokens(raw)
+    token_clauses: list[str] = []
+    params = []
+    for token in tokens:
+        like = f"%{token}%"
+        parts = [f"ar_norm({col}) LIKE ?" for col in text_cols]
+        token_clauses.append("(" + " OR ".join(parts) + ")")
+        params += [like] * len(parts)
+    return (("(" + " AND ".join(token_clauses) + ")") if token_clauses else ""), params
+
+
 def parse_iso_utc(value: str | None) -> datetime | None:
     if not value:
         return None
@@ -409,14 +439,9 @@ def list_patients():
     where_sql = ""
     params: list[Any] = []
     if q:
-        like = f"%{q}%"
-        digits = re.sub(r"\D", "", db.normalize_phone(q) or q) if re.fullmatch(r"[\d\s+().\-]+", q) else ""
-        clauses = ["p.full_name LIKE ?", "p.phone LIKE ?", "p.code LIKE ?"]
-        params = [like, like, like]
-        if digits:
-            clauses.insert(2, "p.phone_norm LIKE ?")
-            params.insert(2, f"%{digits}%")
-        where_sql = " WHERE (" + " OR ".join(clauses) + ")"
+        clause, params = search_clause(q, ["p.full_name", "p.code"], ["p.phone_norm", "p.phone"])
+        if clause:
+            where_sql = " WHERE " + clause
     conn = db.connect()
     try:
         total = int(conn.execute("SELECT COUNT(*) AS c FROM patients p" + where_sql, params).fetchone()["c"])
@@ -677,20 +702,14 @@ def list_appointments():
             where.append("a.date = ?")
             params.append(date_filter)
         if q:
-            like = f"%{q}%"
-            digits = re.sub(r"\D", "", db.normalize_phone(q) or q) if re.fullmatch(r"[\d\s+().\-]+", q) else ""
-            clauses = [
-                "COALESCE(p.full_name, a.patient_name) LIKE ?",
-                "COALESCE(p.phone, a.phone) LIKE ?",
-                "p.code LIKE ?",
-                "a.service LIKE ?",
-            ]
-            q_params = [like, like, like, like]
-            if digits:
-                clauses.insert(2, "p.phone_norm LIKE ?")
-                q_params.insert(2, f"%{digits}%")
-            where.append("(" + " OR ".join(clauses) + ")")
-            params += q_params
+            clause, q_params = search_clause(
+                q,
+                ["COALESCE(p.full_name, a.patient_name)", "p.code", "a.service", "a.notes", "a.patient_name"],
+                ["COALESCE(p.phone_norm, '')", "a.phone", "p.phone"],
+            )
+            if clause:
+                where.append(clause)
+                params += q_params
         where_sql = (" WHERE " + " AND ".join(where)) if where else ""
         total = int(conn.execute(
             "SELECT COUNT(*) AS c FROM appointments a LEFT JOIN patients p ON p.id = a.patient_id" + where_sql,
@@ -1414,10 +1433,25 @@ def monthly_reports():
     if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
         month = db.today_clinic()[:7]
     page, per_page = page_args()
+    q = clean(request.args.get("q"), 80)
     conn = db.connect()
     try:
-        reports_total = int(conn.execute(
+        month_reports_total = int(conn.execute(
             "SELECT COUNT(*) AS c FROM reports r WHERE substr(r.visit_date, 1, 7) = ?", (month,)
+        ).fetchone()["c"])
+        where_sql = " WHERE substr(r.visit_date, 1, 7) = ?"
+        where_params: list[Any] = [month]
+        if q:
+            clause, q_params = search_clause(
+                q,
+                ["p.full_name", "p.code", "r.title", "r.visit_date", "r.diagnosis", "r.complaint", "r.treatment", "r.medications", "r.follow_up", "r.notes"],
+                ["p.phone_norm", "p.phone"],
+            )
+            if clause:
+                where_sql += " AND " + clause
+                where_params += q_params
+        reports_total = int(conn.execute(
+            "SELECT COUNT(*) AS c FROM reports r JOIN patients p ON p.id = r.patient_id" + where_sql, where_params
         ).fetchone()["c"])
         reports_pages = page_count(reports_total, per_page)
         page = min(page, reports_pages)
@@ -1426,10 +1460,9 @@ def monthly_reports():
                       r.share_expires_at,
                       CASE WHEN r.share_token IS NOT NULL AND r.share_expires_at > ? THEN 1 ELSE 0 END AS share_active,
                       p.full_name, p.code AS patient_code, p.phone AS patient_phone
-               FROM reports r JOIN patients p ON p.id = r.patient_id
-               WHERE substr(r.visit_date, 1, 7) = ?
-               ORDER BY r.visit_date DESC, r.id DESC LIMIT ? OFFSET ?""",
-            (db.now_utc(), month, per_page, (page - 1) * per_page),
+               FROM reports r JOIN patients p ON p.id = r.patient_id""" + where_sql
+            + " ORDER BY r.visit_date DESC, r.id DESC LIMIT ? OFFSET ?",
+            (db.now_utc(), *where_params, per_page, (page - 1) * per_page),
         ).fetchall())
         appt_rows = conn.execute(
             "SELECT status, COUNT(*) AS c FROM appointments WHERE substr(date, 1, 7) = ? GROUP BY status",
@@ -1462,7 +1495,7 @@ def monthly_reports():
             "month": month,
             "today": db.today_clinic(),
             "stats": {
-                "reports": reports_total,
+                "reports": month_reports_total,
                 "appointments": sum(status_counts.values()),
                 "completed": status_counts["completed"],
                 "pending": status_counts["pending"],
@@ -1494,9 +1527,14 @@ def list_reports():
         where.append("r.patient_id = ?")
         where_params.append(patient_id)
     if q:
-        like = f"%{q}%"
-        where.append("(p.full_name LIKE ? OR p.code LIKE ? OR r.title LIKE ? OR r.visit_date LIKE ? OR r.diagnosis LIKE ?)")
-        where_params += [like, like, like, like, like]
+        clause, q_params = search_clause(
+            q,
+            ["p.full_name", "p.code", "r.title", "r.visit_date", "r.diagnosis", "r.complaint", "r.treatment", "r.medications", "r.follow_up", "r.notes"],
+            ["p.phone_norm", "p.phone"],
+        )
+        if clause:
+            where.append(clause)
+            where_params += q_params
     where_sql = (" WHERE " + " AND ".join(where)) if where else ""
     conn = db.connect()
     try:

@@ -25,6 +25,8 @@
   };
   const AR_LOCALE = 'ar-SY-u-nu-latn-ca-gregory';
   const PAGE_SIZE = 20;
+  const AR_MONTH_NAMES = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];
+  const AR_MONTH_ORDINALS = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر'];
 
   const CASE_TEMPLATES = [
     {
@@ -405,14 +407,20 @@
     $('#btnMonthToday').addEventListener('click', () => {
       state.monthlyMonth = todayClinic().slice(0, 7);
       state.pages.monthlyReports = 1;
+      $('#monthlyReportSearch').value = '';
       loadMonthlyReports().catch((error) => toast(error.message, true));
     });
     $('#monthlyMonthPicker').addEventListener('change', (e) => {
       if (!e.target.value) return;
       state.monthlyMonth = e.target.value;
       state.pages.monthlyReports = 1;
+      $('#monthlyReportSearch').value = '';
       loadMonthlyReports().catch((error) => toast(error.message, true));
     });
+    $('#monthlyReportSearch').addEventListener('input', () => debounce('monthlyReport', () => {
+      state.pages.monthlyReports = 1;
+      loadMonthlyReports().catch((error) => toast(error.message, true));
+    }, 320));
 
     // forms
     $('#appointmentForm').addEventListener('submit', submitAppointment);
@@ -1196,6 +1204,36 @@
     } catch (e) { return ym; }
   }
 
+  function monthLabel(ym) {
+    const m = /^(\d{4})-(\d{2})$/.exec(String(ym || ''));
+    if (!m) return ym || '';
+    const idx = Number(m[2]) - 1;
+    if (idx < 0 || idx > 11) return ym;
+    return `الشهر ${AR_MONTH_ORDINALS[idx]} — ${AR_MONTH_NAMES[idx]} ${m[1]}`;
+  }
+
+  function fmtMonthOrdinal(ym) {
+    const m = /^(\d{4})-(\d{2})$/.exec(String(ym || ''));
+    if (!m) return ym || '';
+    const idx = Number(m[2]) - 1;
+    if (idx < 0 || idx > 11) return ym;
+    return `الشهر ${AR_MONTH_ORDINALS[idx]} (${AR_MONTH_NAMES[idx]} ${m[1]})`;
+  }
+
+  function populateMonthPicker(selected) {
+    const picker = $('#monthlyMonthPicker');
+    if (!picker) return;
+    const current = todayClinic().slice(0, 7);
+    const [cy, cm] = current.split('-').map(Number);
+    const keys = [];
+    for (let m = cm; m >= 1; m -= 1) keys.push(`${cy}-${String(m).padStart(2, '0')}`);
+    for (let m = 12; m >= 1; m -= 1) keys.push(`${cy - 1}-${String(m).padStart(2, '0')}`);
+    const value = selected || current;
+    if (!keys.includes(value)) keys.push(value);
+    picker.innerHTML = keys.map((ym) => `<option value="${ym}">${esc(monthLabel(ym))}</option>`).join('');
+    picker.value = value;
+  }
+
   function shiftMonth(delta) {
     const base = state.monthlyMonth || todayClinic().slice(0, 7);
     const parts = base.split('-').map(Number);
@@ -1204,6 +1242,7 @@
     if (next > todayClinic().slice(0, 7)) return;
     state.monthlyMonth = next;
     state.pages.monthlyReports = 1;
+    $('#monthlyReportSearch').value = '';
     loadMonthlyReports().catch((error) => toast(error.message, true));
   }
 
@@ -1211,21 +1250,21 @@
     if (page) state.pages.monthlyReports = page;
     const current = todayClinic().slice(0, 7);
     if (!state.monthlyMonth) state.monthlyMonth = current;
+    const q = $('#monthlyReportSearch').value.trim();
     const params = new URLSearchParams({
       month: state.monthlyMonth,
       page: String(state.pages.monthlyReports || 1),
       per_page: String(PAGE_SIZE),
     });
+    if (q) params.set('q', q);
     const data = await api('/api/admin/monthly-reports?' + params.toString());
     state.monthlyMonth = data.month || state.monthlyMonth;
     state.pages.monthlyReports = data.reports_page || 1;
     const stats = data.stats || {};
-    const picker = $('#monthlyMonthPicker');
-    picker.value = state.monthlyMonth;
-    picker.max = current;
+    populateMonthPicker(state.monthlyMonth);
     $('#btnMonthNext').disabled = state.monthlyMonth >= current;
     $('#btnMonthToday').disabled = state.monthlyMonth === current;
-    $('#monthlySubtitle').textContent = `ملخص شهر ${fmtMonth(state.monthlyMonth)} — المواعيد والتقارير الطبية والمرضى الجدد`;
+    $('#monthlySubtitle').textContent = `ملخص ${fmtMonthOrdinal(state.monthlyMonth)} — المواعيد والتقارير الطبية والمرضى الجدد`;
     $('#mStatReports').textContent = stats.reports ?? 0;
     $('#mStatAppts').textContent = stats.appointments ?? 0;
     $('#mStatCompleted').textContent = stats.completed ?? 0;
@@ -1252,10 +1291,10 @@
 
     const reports = data.reports || [];
     const reportsTotal = data.reports_total ?? reports.length;
-    $('#monthlyReportCount').textContent = reportsTotal ? `${reportsTotal} تقرير` : '';
+    $('#monthlyReportCount').textContent = reportsTotal ? `${reportsTotal} ${q ? 'نتيجة' : 'تقرير'}` : (q ? 'لا نتائج' : '');
     $('#monthlyReportList').innerHTML = reports.length ? reports.map(reportCard).join('') : emptyBox(
-      'لا توجد تقارير طبية في هذا الشهر',
-      'ستظهر هنا التقارير التي يكون تاريخ زيارتها ضمن الشهر المختار. جرّب شهراً آخر أو أنشئ تقريراً جديداً.'
+      q ? 'لا توجد نتائج مطابقة' : 'لا توجد تقارير طبية في هذا الشهر',
+      q ? 'جرّب البحث باسم مريض آخر أو رقم هاتف أو تشخيص مختلف.' : 'ستظهر هنا التقارير التي يكون تاريخ زيارتها ضمن الشهر المختار. جرّب شهراً آخر أو أنشئ تقريراً جديداً.'
     );
     renderPagination($('#monthlyReportPagination'), {
       page: data.reports_page || 1,

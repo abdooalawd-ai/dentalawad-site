@@ -255,7 +255,7 @@
           <div class="month-bar">
             <div class="month-nav">
               <button type="button" class="btn btn-ghost btn-sm" id="btnMonthPrev">السابق</button>
-              <input type="month" id="monthlyMonthPicker" class="month-picker" aria-label="اختر الشهر">
+              <select id="monthlyMonthPicker" class="month-picker" aria-label="اختر الشهر"></select>
               <button type="button" class="btn btn-ghost btn-sm" id="btnMonthNext">التالي</button>
             </div>
             <button type="button" class="btn btn-soft btn-sm" id="btnMonthToday"><svg class="icon"><use href="#i-cal"/></svg> هذا الشهر</button>
@@ -295,6 +295,12 @@
             <div class="panel-head">
               <h2>التقارير الطبية للشهر</h2>
               <span class="muted panel-count" id="monthlyReportCount"></span>
+            </div>
+            <div class="toolbar">
+              <div class="search-box search-box--wide">
+                <svg class="icon"><use href="#i-search"/></svg>
+                <input type="search" id="monthlyReportSearch" placeholder="ابحث باسم المريض أو رقم الهاتف أو التشخيص..." autocomplete="off">
+              </div>
             </div>
             <div id="monthlyReportList" class="list"></div>
             <div class="pagination" id="monthlyReportPagination" hidden></div>

@@ -349,8 +349,9 @@ a{color:inherit;text-decoration:none}
   .chips::-webkit-scrollbar{display:none}
   .chip{flex:none}
   .month-bar{gap:8px}
-  .month-nav{flex:1 1 100%;justify-content:space-between}
-  .month-picker{flex:1 1 auto;min-width:0}
+  .month-nav{flex:1 1 100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px}
+  .month-picker{width:100%;min-width:0;padding:6px 8px;font-size:.8rem}
+  .month-nav .btn{padding-inline:11px}
   .month-bar > .btn{width:100%}
 }
 
