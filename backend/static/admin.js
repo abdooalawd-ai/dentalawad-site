@@ -529,6 +529,14 @@
       state.pages.monthlyReports = 1;
       loadMonthlyReports().catch((error) => toast(error.message, true));
     }, 320));
+    $('#apptTime').addEventListener('change', (e) => {
+      const custom = $('#apptTimeCustom');
+      const isCustom = e.target.value === '__custom__';
+      custom.hidden = !isCustom;
+      custom.required = isCustom;
+      if (!isCustom) custom.value = '';
+      else if (!prefersTouchUI()) setTimeout(() => custom.focus({ preventScroll: true }), 40);
+    });
 
     // forms
     $('#appointmentForm').addEventListener('submit', submitAppointment);
@@ -856,6 +864,25 @@
     }
   }
 
+  function setAppointmentTimeValue(value) {
+    const select = $('#apptTime');
+    const custom = $('#apptTimeCustom');
+    if (!select || !custom) return;
+    const val = String(value || '');
+    const hasOption = val && Array.from(select.options).some((opt) => opt.value === val && opt.value !== '__custom__');
+    if (val && !hasOption) {
+      select.value = '__custom__';
+      custom.value = val;
+      custom.hidden = false;
+      custom.required = true;
+    } else {
+      select.value = hasOption ? val : '';
+      custom.value = '';
+      custom.hidden = true;
+      custom.required = false;
+    }
+  }
+
   async function openAppointmentModal({ appointment = null, patientId = null, name = '', phone = '' } = {}) {
     await ensurePatients(true).catch(() => {});
     const form = $('#appointmentForm'); form.reset();
@@ -866,7 +893,7 @@
     $('#apptService').innerHTML = serviceOptions(isEdit ? appointment.service : (SERVICES[0]));
     $('#apptStatus').value = isEdit ? appointment.status : 'confirmed';
     $('#apptDate').value = isEdit ? appointment.date : todayClinic();
-    $('#apptTime').value = isEdit ? appointment.time : '';
+    setAppointmentTimeValue(isEdit ? appointment.time : '');
     $('#apptNotes').value = isEdit ? (appointment.notes || '') : '';
     if (!isEdit) {
       $('#apptPatientSelect').innerHTML = patientOptions(patientId || '');
@@ -889,14 +916,17 @@
     const id = $('#apptId').value;
     const isEdit = Boolean(id);
     const btn = $('#apptSaveBtn');
+    const timeChoice = $('#apptTime').value;
+    const customTime = $('#apptTimeCustom').value.trim();
     const body = {
       service: $('#apptService').value,
       date: $('#apptDate').value,
-      time: $('#apptTime').value.trim(),
+      time: timeChoice === '__custom__' ? customTime : timeChoice,
       status: $('#apptStatus').value,
       notes: $('#apptNotes').value.trim(),
     };
     if (!body.date) { toast('يرجى اختيار تاريخ الموعد.', true); return; }
+    if (timeChoice === '__custom__' && !customTime) { toast('يرجى كتابة وقت الموعد.', true); $('#apptTimeCustom').focus(); return; }
     if (!body.time) { toast('يرجى تحديد وقت الموعد.', true); return; }
     if (!isEdit) {
       const pid = $('#apptPatientSelect').value;

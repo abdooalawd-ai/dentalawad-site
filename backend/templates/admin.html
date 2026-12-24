@@ -15,8 +15,8 @@
   <link rel="icon" href="/admin-assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" type="image/png" sizes="192x192" href="/admin-assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/admin-assets/apple-touch-icon.png">
-  <link rel="preload" as="image" href="/admin-assets/logo.png?v=20261224d">
-  <link rel="stylesheet" href="/admin-assets/admin.css?v=20261224d">
+  <link rel="preload" as="image" href="/admin-assets/logo.png?v=20261224e">
+  <link rel="stylesheet" href="/admin-assets/admin.css?v=20261224e">
 </head>
 <body>
 
@@ -24,7 +24,7 @@
   <div id="splashScreen" role="status" aria-live="polite" aria-label="جارٍ تحميل لوحة الإدارة">
     <div class="splash-inner">
       <div class="splash-logo-wrap">
-        <img class="splash-logo" src="/admin-assets/logo.png?v=20261224d" alt="عيادة الدكتور عبدالله العوض" width="2610" height="656" fetchpriority="high">
+        <img class="splash-logo" src="/admin-assets/logo.png?v=20261224e" alt="عيادة الدكتور عبدالله العوض" width="2610" height="656" fetchpriority="high">
       </div>
       <div class="splash-loader" aria-hidden="true"></div>
       <p class="splash-title">لوحة إدارة العيادة</p>
@@ -382,7 +382,41 @@
           </div>
           <div class="field">
             <label for="apptTime">الوقت / الفترة</label>
-            <input type="text" id="apptTime" placeholder="مثال: 16:30 أو 10:00 – 12:00" required>
+            <select id="apptTime" required>
+              <option value="">— اختر الوقت أو الفترة —</option>
+              <optgroup label="الفترات الشائعة">
+                <option value="10:00 – 12:00">صباحاً — 10:00 – 12:00</option>
+                <option value="12:00 – 03:00">ظهراً — 12:00 – 03:00</option>
+                <option value="03:00 – 06:00">عصراً — 03:00 – 06:00</option>
+                <option value="06:00 – 08:00">مساءً — 06:00 – 08:00</option>
+                <option value="حسب توفر العيادة">أي وقت مناسب — حسب توفر العيادة</option>
+              </optgroup>
+              <optgroup label="أوقات محددة (كل 30 دقيقة)">
+                <option value="10:00">10:00</option>
+                <option value="10:30">10:30</option>
+                <option value="11:00">11:00</option>
+                <option value="11:30">11:30</option>
+                <option value="12:00">12:00</option>
+                <option value="12:30">12:30</option>
+                <option value="13:00">13:00</option>
+                <option value="13:30">13:30</option>
+                <option value="14:00">14:00</option>
+                <option value="14:30">14:30</option>
+                <option value="15:00">15:00</option>
+                <option value="15:30">15:30</option>
+                <option value="16:00">16:00</option>
+                <option value="16:30">16:30</option>
+                <option value="17:00">17:00</option>
+                <option value="17:30">17:30</option>
+                <option value="18:00">18:00</option>
+                <option value="18:30">18:30</option>
+                <option value="19:00">19:00</option>
+                <option value="19:30">19:30</option>
+                <option value="20:00">20:00</option>
+              </optgroup>
+              <option value="__custom__">وقت آخر (إدخال يدوي)…</option>
+            </select>
+            <input type="text" id="apptTimeCustom" class="appt-time-custom" placeholder="مثال: 16:15 أو 10:00 – 12:30" aria-label="وقت مخصص" hidden>
           </div>
         </div>
         <div class="field">
@@ -631,6 +665,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="/admin-assets/admin.js?v=20261224d" defer></script>
+  <script src="/admin-assets/admin.js?v=20261224e" defer></script>
 </body>
 </html>
