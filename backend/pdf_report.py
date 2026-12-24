@@ -9,7 +9,7 @@ from datetime import date
 import arabic_reshaper
 from bidi.algorithm import get_display
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_RIGHT
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
@@ -32,18 +32,27 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 FONT_DIR = os.path.join(BASE_DIR, "fonts")
 LOGO_PATH = os.path.join(BASE_DIR, "static", "logo.png")
 
+CLINIC_PHONE = "+963 932 480 595"
+CLINIC_EMAIL = "info@dentalawad.com"
+CLINIC_LOCATION = "الحسينية، ريف دمشق، سوريا"
+CLINIC_SPECIALTY = "أخصائي في طب الأسنان وجراحتها"
+
 # Brand palette
 TEAL_DARK = colors.HexColor("#0C5B53")
 TEAL = colors.HexColor("#0F7C6F")
+TEAL_DEEP = colors.HexColor("#082523")
 INK = colors.HexColor("#0A2927")
 TEXT = colors.HexColor("#243C3A")
 MUTED = colors.HexColor("#5E7572")
 GOLD = colors.HexColor("#D6A551")
+GOLD_SOFT = colors.HexColor("#E7BE73")
 MINT_50 = colors.HexColor("#F2F9F7")
 MINT_100 = colors.HexColor("#E3F4EF")
 MINT_200 = colors.HexColor("#C5E9E1")
 LINE = colors.HexColor("#DDE9E5")
 WHITE = colors.white
+HEADER_RULE_Y = 33 * mm
+FOOTER_LINE_Y = 15 * mm
 
 FONT_REGULAR = "PlexArabic"
 FONT_SEMIBOLD = "PlexArabic-SemiBold"
@@ -140,10 +149,13 @@ class NumberedCanvas(canvas.Canvas):
 
     def _draw_page_number(self, total: int) -> None:
         page_no = self._pageNumber
+        cx = A4[0] / 2
         self.saveState()
-        self.setFont(FONT_SEMIBOLD, 8)
-        self.setFillColor(MUTED)
-        self.drawCentredString(A4[0] / 2, 8.6 * mm, vis(f"صفحة {page_no} من {total}"))
+        self.setFillColor(MINT_100)
+        self.roundRect(cx - 15 * mm, 6.7 * mm, 30 * mm, 6.4 * mm, 3.2 * mm, stroke=0, fill=1)
+        self.setFillColor(TEAL_DARK)
+        self.setFont(FONT_SEMIBOLD, 7.9)
+        self.drawCentredString(cx, 8.7 * mm, vis(f"صفحة {page_no} من {total}"))
         self.restoreState()
 
 
@@ -152,40 +164,58 @@ def _draw_common(c: canvas.Canvas, doc: BaseDocTemplate) -> None:
     width, height = A4
     ml, mr = 15 * mm, 15 * mm
 
+    # Top accent strip
+    c.saveState()
+    c.setFillColor(TEAL_DEEP)
+    c.rect(0, height - 4.4 * mm, width, 4.4 * mm, stroke=0, fill=1)
+    c.setFillColor(GOLD_SOFT)
+    c.rect(width - mr - 38 * mm, height - 4.4 * mm, 38 * mm, 4.4 * mm, stroke=0, fill=1)
+    c.restoreState()
+
     # Logo at the right side
     if os.path.exists(LOGO_PATH):
-        logo_w = 52 * mm
+        logo_w = 51 * mm
         logo_h = logo_w * (656 / 2610)
-        c.drawImage(LOGO_PATH, width - mr - logo_w, height - 11 * mm - logo_h, width=logo_w, height=logo_h,
+        c.drawImage(LOGO_PATH, width - mr - logo_w, height - 12 * mm - logo_h, width=logo_w, height=logo_h,
                     preserveAspectRatio=True, mask="auto")
 
     # Contact details at the left side
     c.setFillColor(TEAL_DARK)
     c.setFont(FONT_SEMIBOLD, 9.2)
-    c.drawString(ml, height - 15.2 * mm, "+963 932 480 595")
+    c.drawString(ml, height - 15.4 * mm, CLINIC_PHONE)
+    c.setFillColor(TEAL)
+    c.setFont(FONT_SEMIBOLD, 8.5)
+    c.drawString(ml, height - 20.4 * mm, CLINIC_EMAIL)
     c.setFillColor(MUTED)
-    c.setFont(FONT_REGULAR, 8.2)
-    c.drawString(ml, height - 20.8 * mm, vis("الحسينية، ريف دمشق، سوريا"))
-    c.setFont(FONT_REGULAR, 8.2)
-    c.drawString(ml, height - 25.4 * mm, vis("أخصائي في طب الأسنان وجراحتها"))
+    c.setFont(FONT_REGULAR, 8.1)
+    c.drawString(ml, height - 25.2 * mm, vis(CLINIC_LOCATION))
+    c.setFont(FONT_REGULAR, 7.8)
+    c.drawString(ml, height - 29.6 * mm, vis(CLINIC_SPECIALTY))
 
-    # Header rule
+    # Header rule with a gold accent segment
     c.setStrokeColor(LINE)
     c.setLineWidth(0.8)
-    c.line(ml, height - 31 * mm, width - mr, height - 31 * mm)
+    c.line(ml, height - HEADER_RULE_Y, width - mr, height - HEADER_RULE_Y)
     c.setStrokeColor(GOLD)
     c.setLineWidth(1.8)
-    c.line(width - mr - 22 * mm, height - 31 * mm, width - mr, height - 31 * mm)
+    c.line(width - mr - 24 * mm, height - HEADER_RULE_Y, width - mr, height - HEADER_RULE_Y)
 
     # Footer
     c.setStrokeColor(LINE)
     c.setLineWidth(0.6)
-    c.line(ml, 14 * mm, width - mr, 14 * mm)
-    c.setFillColor(MUTED)
+    c.line(ml, FOOTER_LINE_Y, width - mr, FOOTER_LINE_Y)
+    c.setFillColor(TEAL_DARK)
+    c.setFont(FONT_SEMIBOLD, 7.8)
+    c.drawString(ml, 8.7 * mm, CLINIC_PHONE)
+    c.setFillColor(TEAL)
     c.setFont(FONT_REGULAR, 7.6)
-    c.drawString(ml, 8.6 * mm, "+963 932 480 595")
-    c.drawRightString(width - mr, 8.6 * mm, vis("عيادة الدكتور عبدالله العوض — تقرير طبي"))
-    c.setTitle(f"تقرير طبي - {doc.report_patient_name}") if hasattr(doc, "report_patient_name") else None
+    c.drawString(ml + 31 * mm, 8.7 * mm, CLINIC_EMAIL)
+    c.setFillColor(MUTED)
+    c.setFont(FONT_REGULAR, 7.5)
+    c.drawRightString(width - mr, 8.7 * mm, vis("عيادة الدكتور عبدالله العوض — تقرير طبي"))
+
+    if hasattr(doc, "report_patient_name"):
+        c.setTitle(f"تقرير طبي - {doc.report_patient_name}")
     c.setAuthor("عيادة الدكتور عبدالله العوض")
     c.setSubject("تقرير طبي")
 
@@ -194,25 +224,35 @@ def _draw_first(c: canvas.Canvas, doc: BaseDocTemplate) -> None:
     _draw_common(c, doc)
     width, height = A4
     ml, mr = 15 * mm, 15 * mm
-    band_x, band_y = ml, height - 46.5 * mm
-    band_w, band_h = width - 2 * ml, 13.5 * mm
+    band_x, band_y = ml, height - 48.5 * mm
+    band_w, band_h = width - 2 * ml, 14.5 * mm
     c.saveState()
     c.setFillColor(TEAL_DARK)
-    c.roundRect(band_x, band_y, band_w, band_h, 2.8 * mm, stroke=0, fill=1)
-    # Gold accent inside the band (right edge)
-    c.setFillColor(GOLD)
-    c.roundRect(width - mr - 4.2 * mm, band_y + 3 * mm, 1.6 * mm, band_h - 6 * mm, 0.8 * mm, stroke=0, fill=1)
+    c.roundRect(band_x, band_y, band_w, band_h, 3.4 * mm, stroke=0, fill=1)
+    # Gold accent bar near the right edge
+    c.setFillColor(GOLD_SOFT)
+    c.roundRect(width - mr - 5.2 * mm, band_y + 3.2 * mm, 1.8 * mm, band_h - 6.4 * mm, 0.9 * mm, stroke=0, fill=1)
+    report_title = (getattr(doc, "report_title", "") or "تقرير طبي").strip() or "تقرير طبي"
+    title_size = 16.6 if len(report_title) <= 26 else 13.6
     c.setFillColor(WHITE)
-    c.setFont(FONT_BOLD, 16.5)
-    c.drawRightString(width - mr - 7 * mm, band_y + 4.7 * mm, vis("تقرير طبي"))
+    c.setFont(FONT_BOLD, title_size)
+    c.drawRightString(width - mr - 8 * mm, band_y + 5.1 * mm, vis(report_title))
     c.setFillColor(colors.HexColor("#CFE5E0"))
     c.setFont(FONT_REGULAR, 8.8)
-    c.drawString(ml + 6 * mm, band_y + 5.2 * mm, vis(f"تاريخ الزيارة: {format_date_ar(getattr(doc, 'report_visit_date', ''))}"))
+    c.drawString(ml + 6 * mm, band_y + 5.4 * mm, vis(f"تاريخ الزيارة: {format_date_ar(getattr(doc, 'report_visit_date', ''))}"))
     c.restoreState()
 
 
 def _draw_later(c: canvas.Canvas, doc: BaseDocTemplate) -> None:
     _draw_common(c, doc)
+
+
+def _rounded_table_style(style: list, radius: int = 9) -> TableStyle:
+    """Apply rounded corners when supported by the installed ReportLab version."""
+    try:
+        return TableStyle(style + [("ROUNDEDCORNERS", [radius, radius, radius, radius])])
+    except Exception:
+        return TableStyle(style)
 
 
 def build_report_pdf(report: dict, patient: dict) -> bytes:
@@ -230,8 +270,8 @@ def build_report_pdf(report: dict, patient: dict) -> bytes:
         pagesize=A4,
         leftMargin=15 * mm,
         rightMargin=15 * mm,
-        topMargin=37 * mm,
-        bottomMargin=21 * mm,
+        topMargin=40 * mm,
+        bottomMargin=20 * mm,
         title=f"تقرير طبي - {patient_name}",
         author=doctor_name,
         subject="تقرير طبي",
@@ -239,9 +279,10 @@ def build_report_pdf(report: dict, patient: dict) -> bytes:
     )
     doc.report_patient_name = patient_name
     doc.report_visit_date = visit_date
+    doc.report_title = title
 
-    frame_first = Frame(15 * mm, 21 * mm, A4[0] - 30 * mm, A4[1] - 21 * mm - 54 * mm, id="first", showBoundary=0)
-    frame_later = Frame(15 * mm, 21 * mm, A4[0] - 30 * mm, A4[1] - 21 * mm - 38 * mm, id="later", showBoundary=0)
+    frame_first = Frame(15 * mm, 20 * mm, A4[0] - 30 * mm, A4[1] - 20 * mm - 54 * mm, id="first", showBoundary=0)
+    frame_later = Frame(15 * mm, 20 * mm, A4[0] - 30 * mm, A4[1] - 20 * mm - 40 * mm, id="later", showBoundary=0)
     doc.addPageTemplates([
         PageTemplate(id="first", frames=[frame_first], onPage=_draw_first),
         PageTemplate(id="later", frames=[frame_later], onPage=_draw_later),
@@ -249,73 +290,96 @@ def build_report_pdf(report: dict, patient: dict) -> bytes:
 
     styles = getSampleStyleSheet()
     base = ParagraphStyle(
-        "BaseAr", parent=styles["Normal"], fontName=FONT_REGULAR, fontSize=10.4, leading=18.2,
+        "BaseAr", parent=styles["Normal"], fontName=FONT_REGULAR, fontSize=10.3, leading=18,
         textColor=TEXT, alignment=TA_RIGHT,
     )
     label_style = ParagraphStyle(
-        "LabelAr", parent=base, fontName=FONT_SEMIBOLD, fontSize=8.2, leading=12, textColor=MUTED,
+        "LabelAr", parent=base, fontName=FONT_SEMIBOLD, fontSize=8.1, leading=12, textColor=MUTED,
     )
     value_style = ParagraphStyle(
-        "ValueAr", parent=base, fontName=FONT_SEMIBOLD, fontSize=9.6, leading=14, textColor=INK,
+        "ValueAr", parent=base, fontName=FONT_SEMIBOLD, fontSize=9.7, leading=14.5, textColor=INK,
+    )
+    patient_head_style = ParagraphStyle(
+        "PatientHead", parent=base, fontName=FONT_BOLD, fontSize=9.6, leading=14, textColor=WHITE,
+    )
+    patient_code_style = ParagraphStyle(
+        "PatientCode", parent=base, fontName=FONT_SEMIBOLD, fontSize=8.8, leading=14, textColor=colors.HexColor("#CFE5E0"),
+        alignment=TA_LEFT,
+    )
+    section_num_style = ParagraphStyle(
+        "SectionNum", parent=base, fontName=FONT_BOLD, fontSize=10.5, leading=14, textColor=WHITE, alignment=TA_CENTER,
     )
     section_head = ParagraphStyle(
-        "SectionHeadAr", parent=base, fontName=FONT_BOLD, fontSize=11.4, leading=17, textColor=TEAL_DARK,
-        backColor=MINT_50, borderColor=LINE, borderWidth=0.7, borderPadding=(4, 8, 4, 8),
-        borderRadius=5, spaceBefore=5, spaceAfter=4.5, keepWithNext=1,
+        "SectionHeadAr", parent=base, fontName=FONT_BOLD, fontSize=11.2, leading=16, textColor=TEAL_DARK,
     )
     body_style = ParagraphStyle(
-        "BodyAr", parent=base, fontSize=10.3, leading=17.8, spaceAfter=1.5, splitLongWords=1,
+        "BodyAr", parent=base, fontSize=10.2, leading=18.4, spaceAfter=0, splitLongWords=1,
     )
     note_style = ParagraphStyle(
-        "NoteAr", parent=base, fontName=FONT_REGULAR, fontSize=8, leading=12.5, textColor=MUTED, alignment=TA_CENTER,
-        backColor=MINT_50, borderColor=LINE, borderWidth=0.6, borderPadding=(6, 8, 6, 8), borderRadius=5,
+        "NoteAr", parent=base, fontName=FONT_REGULAR, fontSize=7.9, leading=12.5, textColor=MUTED, alignment=TA_CENTER,
     )
-    sign_label = ParagraphStyle("SignLabel", parent=base, fontName=FONT_REGULAR, fontSize=8.6, leading=13, textColor=MUTED)
-    sign_name = ParagraphStyle("SignName", parent=base, fontName=FONT_BOLD, fontSize=12.5, leading=19, textColor=TEAL_DARK)
-    sign_sub = ParagraphStyle("SignSub", parent=base, fontName=FONT_REGULAR, fontSize=8.8, leading=14, textColor=MUTED)
+    sign_label = ParagraphStyle("SignLabelR", parent=base, fontName=FONT_REGULAR, fontSize=8.4, leading=13, textColor=MUTED)
+    sign_label_left = ParagraphStyle("SignLabelL", parent=sign_label, alignment=TA_LEFT)
+    sign_name = ParagraphStyle("SignName", parent=base, fontName=FONT_BOLD, fontSize=12.6, leading=19, textColor=TEAL_DARK)
+    sign_sub = ParagraphStyle("SignSub", parent=base, fontName=FONT_REGULAR, fontSize=8.5, leading=14, textColor=MUTED)
+    sign_sub_left = ParagraphStyle("SignSubL", parent=sign_sub, alignment=TA_LEFT)
     sign_line = ParagraphStyle("SignLine", parent=base, fontName=FONT_REGULAR, fontSize=9, leading=15, textColor=TEXT)
+    sign_line_left = ParagraphStyle("SignLineL", parent=sign_line, alignment=TA_LEFT)
 
     story: list = [NextPageTemplate("later")]
+    available = A4[0] - 30 * mm
 
-    # Patient info card (2 fields per row, RTL order: right pair then left pair)
+    # Patient info card
+    birth_date = (patient.get("birth_date") or "").strip()
     fields = [
-        ("اسم المريض", patient_name, "رقم الملف", patient.get("code") or "—"),
+        ("اسم المريض", patient_name, "تاريخ الميلاد", format_date_ar(birth_date) if birth_date else "—"),
         ("رقم الهاتف", patient.get("phone") or "—", "تاريخ الزيارة", format_date_ar(visit_date)),
         ("العمر", calc_age(patient.get("birth_date") or ""), "الجنس", gender_ar(patient.get("gender") or "")),
         ("العنوان", patient.get("address") or "—", "التقرير", title),
     ]
-    table_data = []
+    table_data = [[
+        Paragraph(html.escape(str(patient.get("code") or "—")) + "  " + esc_vis("رقم الملف"), patient_code_style),
+        "",
+        Paragraph(esc_vis("بيانات المريض"), patient_head_style),
+        "",
+    ]]
     for right_label, right_value, left_label, left_value in fields:
+        # Phone numbers must be rendered as raw LTR digits (no RTL reshaping/reordering).
+        right_markup = html.escape(str(right_value), quote=False) if right_label == "رقم الهاتف" else para_markup(str(right_value))
         table_data.append([
-            Paragraph(para_markup(left_value), value_style),
-            Paragraph(para_markup(left_label), label_style),
-            Paragraph(para_markup(right_value), value_style),
-            Paragraph(para_markup(right_label), label_style),
+            Paragraph(para_markup(str(left_value)), value_style),
+            Paragraph(para_markup(str(left_label)), label_style),
+            Paragraph(right_markup, value_style),
+            Paragraph(para_markup(str(right_label)), label_style),
         ])
-    available = A4[0] - 30 * mm
     info_table = Table(
         table_data,
         colWidths=[available * 0.31, available * 0.17, available * 0.35, available * 0.17],
         hAlign="RIGHT",
     )
     info_style = [
-        ("BACKGROUND", (0, 0), (-1, -1), MINT_50),
+        ("SPAN", (0, 0), (1, 0)),
+        ("SPAN", (2, 0), (3, 0)),
+        ("BACKGROUND", (0, 0), (-1, 0), TEAL_DARK),
+        ("BACKGROUND", (0, 1), (0, -1), WHITE),
+        ("BACKGROUND", (1, 1), (1, -1), MINT_50),
+        ("BACKGROUND", (2, 1), (2, -1), WHITE),
+        ("BACKGROUND", (3, 1), (3, -1), MINT_50),
         ("BOX", (0, 0), (-1, -1), 0.8, MINT_200),
-        ("INNERGRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#E3EFEC")),
+        ("LINEBELOW", (0, 0), (-1, -2), 0.45, colors.HexColor("#E3EFEC")),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 6),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-        ("TOPPADDING", (0, 0), (-1, -1), 5.5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 5.5),
+        ("LEFTPADDING", (0, 0), (-1, 0), 10),
+        ("RIGHTPADDING", (0, 0), (-1, 0), 10),
+        ("TOPPADDING", (0, 0), (-1, 0), 5.5),
+        ("BOTTOMPADDING", (0, 0), (-1, 0), 5.5),
+        ("LEFTPADDING", (0, 1), (-1, -1), 7),
+        ("RIGHTPADDING", (0, 1), (-1, -1), 7),
+        ("TOPPADDING", (0, 1), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 1), (-1, -1), 5),
     ]
-    try:
-        info_style.append(("ROUNDEDCORNERS", [8, 8, 8, 8]))
-        info_table.setStyle(TableStyle(info_style))
-    except Exception:
-        info_style.pop()
-        info_table.setStyle(TableStyle(info_style))
+    info_table.setStyle(_rounded_table_style(info_style, 9))
     story.append(info_table)
-    story.append(Spacer(1, 2.5 * mm))
+    story.append(Spacer(1, 4 * mm))
 
     sections = [
         ("الشكوى الحالية", report.get("complaint") or ""),
@@ -326,13 +390,38 @@ def build_report_pdf(report: dict, patient: dict) -> bytes:
         ("ملاحظات إضافية", report.get("notes") or ""),
     ]
     rendered_any = False
+    section_no = 0
     for heading, content in sections:
         clean = (content or "").strip()
         if not clean:
             continue
         rendered_any = True
-        story.append(Paragraph(esc_vis(heading), section_head))
+        section_no += 1
+        bar = Table(
+            [[
+                Paragraph(str(section_no), section_num_style),
+                Paragraph(esc_vis(heading), section_head),
+            ]],
+            colWidths=[11 * mm, available - 11 * mm],
+            hAlign="RIGHT",
+        )
+        bar.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (0, 0), TEAL),
+            ("BACKGROUND", (1, 0), (1, 0), MINT_50),
+            ("BOX", (0, 0), (-1, -1), 0.6, LINE),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("ALIGN", (0, 0), (0, 0), "CENTER"),
+            ("LEFTPADDING", (0, 0), (0, 0), 0),
+            ("RIGHTPADDING", (0, 0), (0, 0), 0),
+            ("TOPPADDING", (0, 0), (-1, -1), 3.8),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3.8),
+            ("LEFTPADDING", (1, 0), (1, 0), 10),
+            ("RIGHTPADDING", (1, 0), (1, 0), 10),
+        ]))
+        story.append(bar)
+        story.append(Spacer(1, 1.8 * mm))
         story.append(Paragraph(para_markup(clean), body_style))
+        story.append(Spacer(1, 3.2 * mm))
     if not rendered_any:
         story.append(Paragraph(esc_vis("لا توجد تفاصيل مسجلة في هذا التقرير."), body_style))
 
@@ -342,24 +431,43 @@ def build_report_pdf(report: dict, patient: dict) -> bytes:
         alert_style = ParagraphStyle(
             "AlertAr", parent=base, fontName=FONT_SEMIBOLD, fontSize=9.2, leading=15, textColor=colors.HexColor("#8A4B12"),
             backColor=colors.HexColor("#FFF6E8"), borderColor=colors.HexColor("#F0D7B0"), borderWidth=0.7,
-            borderPadding=(6, 8, 6, 8), borderRadius=5, spaceBefore=8, spaceAfter=2,
+            borderPadding=(6, 8, 6, 8), borderRadius=5, spaceBefore=1, spaceAfter=2,
         )
         story.append(Paragraph(esc_vis("تنبيه طبي — الحساسية: " + allergies), alert_style))
 
-    story.append(Spacer(1, 4.5 * mm))
-    signature = KeepTogether([
+    story.append(Spacer(1, 3.5 * mm))
+
+    # Doctor signature card
+    right_cell = [
         Paragraph(esc_vis("الطبيب المعالج"), sign_label),
         Paragraph(esc_vis(doctor_name), sign_name),
-        Paragraph(esc_vis("أخصائي في طب الأسنان وجراحتها"), sign_sub),
-        Spacer(1, 4.5 * mm),
-        Paragraph(esc_vis("التوقيع: .............................................."), sign_line),
-    ])
-    story.append(signature)
-    story.append(Spacer(1, 4.5 * mm))
-    story.append(Paragraph(
-        esc_vis("هذا التقرير صادر عن عيادة الدكتور عبدالله العوض — الحسينية، ريف دمشق، سوريا"),
+        Paragraph(esc_vis(CLINIC_SPECIALTY), sign_sub),
+    ]
+    left_cell = [
+        Paragraph(esc_vis("التوقيع"), sign_label_left),
+        Spacer(1, 5.5 * mm),
+        Paragraph(esc_vis("......................................"), sign_line_left),
+        Spacer(1, 1.6 * mm),
+        Paragraph(esc_vis(f"التاريخ: {format_date_ar(visit_date)}"), sign_sub_left),
+    ]
+    sign_table = Table([[left_cell, right_cell]], colWidths=[available * 0.4, available * 0.6], hAlign="RIGHT")
+    sign_style = [
+        ("BACKGROUND", (0, 0), (-1, -1), MINT_50),
+        ("BOX", (0, 0), (-1, -1), 0.8, MINT_200),
+        ("LINEBEFORE", (1, 0), (1, 0), 0.7, MINT_200),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (0, 0), 12),
+        ("RIGHTPADDING", (0, 0), (0, 0), 10),
+        ("LEFTPADDING", (1, 0), (1, 0), 12),
+        ("RIGHTPADDING", (1, 0), (1, 0), 14),
+        ("TOPPADDING", (0, 0), (-1, -1), 8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+    ]
+    sign_table.setStyle(_rounded_table_style(sign_style, 10))
+    story.append(KeepTogether([sign_table, Spacer(1, 2.5 * mm), Paragraph(
+        esc_vis("هذا التقرير صادر إلكترونياً عن عيادة الدكتور عبدالله العوض — الحسينية، ريف دمشق، سوريا"),
         note_style,
-    ))
+    )]))
 
     doc.build(story, canvasmaker=NumberedCanvas)
     return buf.getvalue()
