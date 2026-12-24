@@ -2390,6 +2390,15 @@ html[dir="ltr"] [data-prev] .icon { transform: scaleX(-1); }
 html[dir="ltr"] .mobile-nav__link:hover .icon { transform: translateX(4px) scaleX(-1); }
 html[dir="ltr"] .hero__title-line { font-size: 0.64em; }
 
+/* ---------- iOS input zoom guard ---------- */
+/* Keep form controls at 16px on iOS and touch screens so focusing a field never triggers Safari auto-zoom. */
+@supports (-webkit-touch-callout: none) {
+  input, select, textarea { font-size: 16px !important; }
+}
+@media (hover: none) and (pointer: coarse) {
+  input, select, textarea { font-size: 16px !important; }
+}
+
 /* ---------- Reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

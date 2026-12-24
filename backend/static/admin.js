@@ -27,6 +27,10 @@
   const PAGE_SIZE = 20;
   const AR_MONTH_NAMES = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];
   const AR_MONTH_ORDINALS = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر'];
+  const SPLASH_MIN_MS = 320;
+  const SPLASH_FADE_MS = 240;
+  const bootStartedAt = (window.performance && typeof performance.now === 'function') ? performance.now() : Date.now();
+  let splashHidden = false;
 
   const CASE_TEMPLATES = [
     {
@@ -244,8 +248,23 @@
   }
 
   /* ------------------------------------------------------------------ auth */
+  function hideSplash() {
+    if (splashHidden) return;
+    splashHidden = true;
+    const splash = $('#splashScreen');
+    if (!splash) return;
+    const now = (window.performance && typeof performance.now === 'function') ? performance.now() : Date.now();
+    const wait = Math.max(0, SPLASH_MIN_MS - (now - bootStartedAt));
+    setTimeout(() => {
+      splash.classList.add('is-hiding');
+      splash.setAttribute('aria-hidden', 'true');
+      setTimeout(() => { splash.hidden = true; }, SPLASH_FADE_MS);
+    }, wait);
+  }
+
   function showLogin(message = '') {
     closeAllModals();
+    hideSplash();
     $('#appView').hidden = true;
     $('#loginView').hidden = false;
     const err = $('#loginError');
@@ -256,6 +275,7 @@
   }
 
   function enterApp() {
+    hideSplash();
     $('#loginView').hidden = true;
     $('#appView').hidden = false;
     $('#dashGreeting').textContent = 'أهلاً بك دكتور';

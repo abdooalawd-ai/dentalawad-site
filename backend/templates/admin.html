@@ -15,9 +15,23 @@
   <link rel="icon" href="/admin-assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" type="image/png" sizes="192x192" href="/admin-assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/admin-assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="/admin-assets/admin.css">
+  <link rel="preload" as="image" href="/admin-assets/logo.png?v=20261224b">
+  <link rel="stylesheet" href="/admin-assets/admin.css?v=20261224b">
 </head>
 <body>
+
+  <!-- Loading screen shown while the admin app boots (especially when launched from the iPhone home screen). -->
+  <div id="splashScreen" role="status" aria-live="polite" aria-label="جارٍ تحميل لوحة الإدارة">
+    <div class="splash-inner">
+      <div class="splash-logo-wrap">
+        <img class="splash-logo" src="/admin-assets/logo.png?v=20261224b" alt="عيادة الدكتور عبدالله العوض" width="2610" height="656" fetchpriority="high">
+      </div>
+      <div class="splash-loader" aria-hidden="true"></div>
+      <p class="splash-title">لوحة إدارة العيادة</p>
+      <p class="splash-sub">جارٍ تجهيز بياناتك…</p>
+      <noscript><p class="splash-sub">يلزم تفعيل JavaScript لتشغيل لوحة الإدارة.</p></noscript>
+    </div>
+  </div>
 
   <!-- Small icon sprite -->
   <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
@@ -45,7 +59,7 @@
   </svg>
 
   <!-- ================= LOGIN ================= -->
-  <section class="login-view" id="loginView">
+  <section class="login-view" id="loginView" hidden>
     <div class="login-card">
       <img src="/admin-assets/logo.png" alt="عيادة الدكتور عبدالله العوض" class="login-logo">
       <span class="pill"><svg class="icon"><use href="#i-lock"/></svg> منطقة محمية</span>
@@ -617,6 +631,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="/admin-assets/admin.js" defer></script>
+  <script src="/admin-assets/admin.js?v=20261224b" defer></script>
 </body>
 </html>
