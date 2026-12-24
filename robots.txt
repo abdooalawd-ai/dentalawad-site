@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+# النطاق المعتمد: https://dentalawad.com/ — عدّل الرابط أدناه إذا تغيّر النطاق
+Sitemap: https://dentalawad.com/sitemap.xml
