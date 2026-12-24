@@ -24,6 +24,7 @@
     cancelled: { label: 'ملغي', cls: 'cancelled' },
   };
   const AR_LOCALE = 'ar-SY-u-nu-latn-ca-gregory';
+  const PAGE_SIZE = 20;
 
   const CASE_TEMPLATES = [
     {
@@ -117,6 +118,9 @@
     apptFilter: 'upcoming',
     patients: [],
     patientsLoaded: false,
+    patientOptions: [],
+    patientOptionsLoaded: false,
+    pages: { appointments: 1, patients: 1, reports: 1, monthlyReports: 1 },
     dashboard: null,
     patientDetail: null,
     share: null,
@@ -310,6 +314,10 @@
         const data = await api('/api/admin/login', { method: 'POST', body: { username, password }, handleAuth: false });
         state.csrf = data.csrf; state.username = data.username; state.doctorName = data.doctor_name || state.doctorName;
         state.patientsLoaded = false;
+        state.patientOptionsLoaded = false;
+        state.patients = [];
+        state.patientOptions = [];
+        state.pages = { appointments: 1, patients: 1, reports: 1, monthlyReports: 1 };
         enterApp();
       } catch (error) {
         err.textContent = error.message; err.hidden = false;
@@ -323,6 +331,8 @@
     $('#btnLogout').addEventListener('click', async () => {
       try { await api('/api/admin/logout', { method: 'POST' }); } catch (e) { /* ignore */ }
       state.csrf = ''; state.patients = []; state.patientsLoaded = false;
+      state.patientOptions = []; state.patientOptionsLoaded = false;
+      state.pages = { appointments: 1, patients: 1, reports: 1, monthlyReports: 1 };
       showLogin();
     });
 
@@ -379,9 +389,9 @@
     $('#confirmNo').addEventListener('click', cancelConfirm);
 
     // filters / search
-    $('#apptSearch').addEventListener('input', () => debounce('appt', () => loadAppointments(), 320));
-    $('#patientSearch').addEventListener('input', () => debounce('patient', () => loadPatients(), 320));
-    $('#reportSearch').addEventListener('input', () => debounce('report', () => loadReports(), 320));
+    $('#apptSearch').addEventListener('input', () => debounce('appt', () => { state.pages.appointments = 1; loadAppointments(); }, 320));
+    $('#patientSearch').addEventListener('input', () => debounce('patient', () => { state.pages.patients = 1; loadPatients(); }, 320));
+    $('#reportSearch').addEventListener('input', () => debounce('report', () => { state.pages.reports = 1; loadReports(); }, 320));
     $('#btnRefreshDashboard').addEventListener('click', () => loadDashboard());
 
     $('#apptPatientSelect').addEventListener('change', onApptPatientChange);
@@ -394,11 +404,13 @@
     $('#btnMonthNext').addEventListener('click', () => shiftMonth(1));
     $('#btnMonthToday').addEventListener('click', () => {
       state.monthlyMonth = todayClinic().slice(0, 7);
+      state.pages.monthlyReports = 1;
       loadMonthlyReports().catch((error) => toast(error.message, true));
     });
     $('#monthlyMonthPicker').addEventListener('change', (e) => {
       if (!e.target.value) return;
       state.monthlyMonth = e.target.value;
+      state.pages.monthlyReports = 1;
       loadMonthlyReports().catch((error) => toast(error.message, true));
     });
 
@@ -509,6 +521,54 @@
     return `<div class="empty"><strong>${esc(title)}</strong>${text ? esc(text) : ''}</div>`;
   }
 
+  function pageNumbers(current, total) {
+    if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+    const picked = [...new Set([1, total, current - 1, current, current + 1])]
+      .filter((n) => n >= 1 && n <= total)
+      .sort((a, b) => a - b);
+    const out = [];
+    let prev = 0;
+    picked.forEach((n) => {
+      if (prev && n - prev > 1) out.push('…');
+      out.push(n);
+      prev = n;
+    });
+    return out;
+  }
+
+  function renderPagination(container, { page, pages, total, perPage, onPage }) {
+    if (!container) return;
+    const safePages = Math.max(1, Number(pages) || 1);
+    const safePage = Math.min(Math.max(1, Number(page) || 1), safePages);
+    const safeTotal = Number(total) || 0;
+    if (safeTotal <= 0 || safePages <= 1) {
+      container.hidden = true;
+      container.innerHTML = '';
+      return;
+    }
+    const size = Number(perPage) || PAGE_SIZE;
+    const from = (safePage - 1) * size + 1;
+    const to = Math.min(safeTotal, safePage * size);
+    const nums = pageNumbers(safePage, safePages);
+    container.hidden = false;
+    container.innerHTML = `
+      <div class="pagination__info">عرض ${from}–${to} من ${safeTotal}</div>
+      <div class="pagination__controls" role="navigation" aria-label="التنقل بين الصفحات">
+        <button type="button" class="page-btn" data-page="${safePage - 1}" ${safePage <= 1 ? 'disabled' : ''}>السابق</button>
+        ${nums.map((n) => n === '…'
+          ? '<span class="page-ellipsis" aria-hidden="true">…</span>'
+          : `<button type="button" class="page-btn${n === safePage ? ' is-active' : ''}" data-page="${n}"${n === safePage ? ' aria-current="page"' : ''}>${n}</button>`).join('')}
+        <button type="button" class="page-btn" data-page="${safePage + 1}" ${safePage >= safePages ? 'disabled' : ''}>التالي</button>
+      </div>`;
+    container.querySelectorAll('button.page-btn[data-page]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = Number(btn.dataset.page);
+        if (!next || next === safePage || next < 1 || next > safePages) return;
+        onPage(next);
+      });
+    });
+  }
+
   function renderRecentPatients(container, patients) {
     if (!patients.length) { container.innerHTML = emptyBox('لا يوجد مرضى بعد', 'أضف أول مريض للبدء بملفه الطبي.'); return; }
     container.innerHTML = patients.map((p) => `
@@ -587,20 +647,35 @@
 
   function setApptFilter(filter) {
     state.apptFilter = filter;
+    state.pages.appointments = 1;
     $$('#apptFilters .chip').forEach((c) => c.classList.toggle('is-active', c.dataset.apptFilter === filter));
     loadAppointments().catch((e) => toast(e.message, true));
   }
 
-  async function loadAppointments() {
+  async function loadAppointments(page) {
+    if (page) state.pages.appointments = page;
     const q = $('#apptSearch').value.trim();
-    const params = new URLSearchParams({ filter: state.apptFilter });
+    const params = new URLSearchParams({
+      filter: state.apptFilter,
+      page: String(state.pages.appointments || 1),
+      per_page: String(PAGE_SIZE),
+    });
     if (q) params.set('q', q);
     const data = await api('/api/admin/appointments?' + params.toString());
     state.appointments = data.appointments || [];
-    $('#apptCount').textContent = `${state.appointments.length} موعد — ${APPT_FILTER_LABELS[state.apptFilter] || ''}${q ? ` — نتائج البحث عن «${q}»` : ''}`;
+    state.pages.appointments = data.page || 1;
+    const total = data.total ?? state.appointments.length;
+    $('#apptCount').textContent = `${total} موعد — ${APPT_FILTER_LABELS[state.apptFilter] || ''}${q ? ` — نتائج البحث عن «${q}»` : ''}`;
     renderApptList($('#apptList'), state.appointments, {
       emptyTitle: q ? 'لا توجد نتائج مطابقة' : 'لا توجد مواعيد في هذه القائمة',
       emptyText: q ? 'جرّب البحث باسم آخر أو رقم هاتف مختلف.' : 'يمكنك إضافة موعد جديد في أي وقت.',
+    });
+    renderPagination($('#apptPagination'), {
+      page: data.page || 1,
+      pages: data.pages || 1,
+      total,
+      perPage: data.per_page || PAGE_SIZE,
+      onPage: (next) => loadAppointments(next).catch((error) => toast(error.message, true)),
     });
   }
 
@@ -621,11 +696,19 @@
 
   /* ------------------------------------------------------------------ appointment modal */
   async function ensurePatients(force = false) {
-    if (state.patientsLoaded && !force) return state.patients;
-    const data = await api('/api/admin/patients');
-    state.patients = data.patients || [];
-    state.patientsLoaded = true;
-    return state.patients;
+    if (state.patientOptionsLoaded && !force) return state.patientOptions;
+    let all = [];
+    let page = 1;
+    let pages = 1;
+    do {
+      const data = await api(`/api/admin/patients?per_page=100&page=${page}`);
+      all = all.concat(data.patients || []);
+      pages = Number(data.pages || 1);
+      page += 1;
+    } while (page <= pages && page <= 100);
+    state.patientOptions = all;
+    state.patientOptionsLoaded = true;
+    return state.patientOptions;
   }
 
   function serviceOptions(selected) {
@@ -634,7 +717,7 @@
   }
 
   function patientOptions(selectedId, includeNew = true) {
-    const patients = state.patients || [];
+    const patients = state.patientOptions || [];
     let html = includeNew ? '<option value="">— مريض جديد —</option>' : '<option value="">— اختر المريض —</option>';
     html += patients.map((p) => {
       const sel = Number(selectedId) === Number(p.id) ? ' selected' : '';
@@ -649,7 +732,7 @@
     const hint = $('#apptPatientHint');
     newFields.hidden = Boolean(selected);
     if (selected) {
-      const p = (state.patients || []).find((x) => String(x.id) === String(selected));
+      const p = (state.patientOptions || []).find((x) => String(x.id) === String(selected));
       hint.hidden = !p;
       hint.textContent = p ? `سيتم إضافة الموعد إلى ملف ${p.full_name} (${p.code}).` : '';
     } else {
@@ -671,7 +754,7 @@
     $('#apptNotes').value = isEdit ? (appointment.notes || '') : '';
     if (!isEdit) {
       $('#apptPatientSelect').innerHTML = patientOptions(patientId || '');
-      if (patientId && !(state.patients || []).some((p) => Number(p.id) === Number(patientId))) {
+      if (patientId && !(state.patientOptions || []).some((p) => Number(p.id) === Number(patientId))) {
         const opt = document.createElement('option');
         opt.value = String(patientId); opt.textContent = `مريض #${patientId}`; opt.selected = true;
         $('#apptPatientSelect').append(opt);
@@ -718,6 +801,8 @@
       }
       closeModal('appointmentModal');
       state.patientsLoaded = false;
+      state.patientOptionsLoaded = false;
+      if (!isEdit) state.pages.appointments = 1;
       toast(isEdit ? 'تم حفظ تعديلات الموعد.' : 'تمت إضافة الموعد بنجاح.');
       await afterDataChange();
       if (state.view === 'patients' && !isEdit) { /* keep patients view */ }
@@ -751,18 +836,32 @@
       </article>`;
   }
 
-  async function loadPatients() {
+  async function loadPatients(page) {
+    if (page) state.pages.patients = page;
     const q = $('#patientSearch').value.trim();
-    const data = await api('/api/admin/patients' + (q ? '?q=' + encodeURIComponent(q) : ''));
+    const params = new URLSearchParams({
+      page: String(state.pages.patients || 1),
+      per_page: String(PAGE_SIZE),
+    });
+    if (q) params.set('q', q);
+    const data = await api('/api/admin/patients?' + params.toString());
     state.patients = data.patients || [];
-    state.patientsLoaded = true;
-    $('#patientCount').textContent = `${state.patients.length} مريض${q ? ` — نتائج البحث عن «${q}»` : ''}`;
+    state.pages.patients = data.page || 1;
+    const total = data.total ?? state.patients.length;
+    $('#patientCount').textContent = `${total} مريض${q ? ` — نتائج البحث عن «${q}»` : ''}`;
     const container = $('#patientList');
     if (!state.patients.length) {
       container.innerHTML = emptyBox(q ? 'لا توجد نتائج مطابقة' : 'لا يوجد مرضى بعد', q ? 'جرّب البحث باسم آخر أو رقم هاتف مختلف.' : 'ابدأ بإضافة أول مريض لإدارة ملفه ومواعيده وتقاريره.');
-      return;
+    } else {
+      container.innerHTML = state.patients.map(patientCard).join('');
     }
-    container.innerHTML = state.patients.map(patientCard).join('');
+    renderPagination($('#patientPagination'), {
+      page: data.page || 1,
+      pages: data.pages || 1,
+      total,
+      perPage: data.per_page || PAGE_SIZE,
+      onPage: (next) => loadPatients(next).catch((error) => toast(error.message, true)),
+    });
   }
 
   async function openPatientModal(patientId = null) {
@@ -811,6 +910,8 @@
       else data = await api('/api/admin/patients', { method: 'POST', body });
       closeModal('patientModal');
       state.patientsLoaded = false;
+      state.patientOptionsLoaded = false;
+      if (!id) state.pages.patients = 1;
       toast(id ? 'تم حفظ بيانات المريض.' : 'تمت إضافة المريض بنجاح.');
       await afterDataChange();
       if (state.patientDetail && $('#patientDetailModal').classList.contains('is-open') && data.patient) {
@@ -1059,16 +1160,31 @@
       </article>`;
   }
 
-  async function loadReports() {
+  async function loadReports(page) {
+    if (page) state.pages.reports = page;
     const q = $('#reportSearch').value.trim();
-    const data = await api('/api/admin/reports' + (q ? '?q=' + encodeURIComponent(q) : ''));
+    const params = new URLSearchParams({
+      page: String(state.pages.reports || 1),
+      per_page: String(PAGE_SIZE),
+    });
+    if (q) params.set('q', q);
+    const data = await api('/api/admin/reports?' + params.toString());
     const reports = data.reports || [];
-    $('#reportCount').textContent = `${reports.length} تقرير${q ? ` — نتائج البحث عن «${q}»` : ''}`;
+    state.pages.reports = data.page || 1;
+    const total = data.total ?? reports.length;
+    $('#reportCount').textContent = `${total} تقرير${q ? ` — نتائج البحث عن «${q}»` : ''}`;
     const container = $('#reportList');
     container.innerHTML = reports.length ? reports.map(reportCard).join('') : emptyBox(
       q ? 'لا توجد نتائج مطابقة' : 'لا توجد تقارير بعد',
       q ? 'جرّب البحث باسم مريض آخر أو تاريخ مختلف.' : 'أنشئ تقريراً طبياً واحفظه بصيغة PDF لمشاركته مع المريض.'
     );
+    renderPagination($('#reportPagination'), {
+      page: data.page || 1,
+      pages: data.pages || 1,
+      total,
+      perPage: data.per_page || PAGE_SIZE,
+      onPage: (next) => loadReports(next).catch((error) => toast(error.message, true)),
+    });
   }
 
   /* ------------------------------------------------------------------ monthly reports */
@@ -1087,14 +1203,22 @@
     const next = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
     if (next > todayClinic().slice(0, 7)) return;
     state.monthlyMonth = next;
+    state.pages.monthlyReports = 1;
     loadMonthlyReports().catch((error) => toast(error.message, true));
   }
 
-  async function loadMonthlyReports() {
+  async function loadMonthlyReports(page) {
+    if (page) state.pages.monthlyReports = page;
     const current = todayClinic().slice(0, 7);
     if (!state.monthlyMonth) state.monthlyMonth = current;
-    const data = await api('/api/admin/monthly-reports?month=' + encodeURIComponent(state.monthlyMonth));
+    const params = new URLSearchParams({
+      month: state.monthlyMonth,
+      page: String(state.pages.monthlyReports || 1),
+      per_page: String(PAGE_SIZE),
+    });
+    const data = await api('/api/admin/monthly-reports?' + params.toString());
     state.monthlyMonth = data.month || state.monthlyMonth;
+    state.pages.monthlyReports = data.reports_page || 1;
     const stats = data.stats || {};
     const picker = $('#monthlyMonthPicker');
     picker.value = state.monthlyMonth;
@@ -1127,11 +1251,19 @@
       </div>`).join('') : emptyBox('لا توجد مواعيد مسجلة', 'لم تُسجَّل مواعيد ضمن الشهر المختار.');
 
     const reports = data.reports || [];
-    $('#monthlyReportCount').textContent = reports.length ? `${reports.length} تقرير` : '';
+    const reportsTotal = data.reports_total ?? reports.length;
+    $('#monthlyReportCount').textContent = reportsTotal ? `${reportsTotal} تقرير` : '';
     $('#monthlyReportList').innerHTML = reports.length ? reports.map(reportCard).join('') : emptyBox(
       'لا توجد تقارير طبية في هذا الشهر',
       'ستظهر هنا التقارير التي يكون تاريخ زيارتها ضمن الشهر المختار. جرّب شهراً آخر أو أنشئ تقريراً جديداً.'
     );
+    renderPagination($('#monthlyReportPagination'), {
+      page: data.reports_page || 1,
+      pages: data.reports_pages || 1,
+      total: reportsTotal,
+      perPage: data.reports_per_page || PAGE_SIZE,
+      onPage: (next) => loadMonthlyReports(next).catch((error) => toast(error.message, true)),
+    });
   }
 
   async function fillReportAppointments(patientId, selectedId = '') {
@@ -1170,7 +1302,7 @@
         const r = data.report;
         $('#repId').value = r.id;
         $('#repPatientSelect').innerHTML = patientOptions(r.patient_id, false);
-        if (!(state.patients || []).some((p) => Number(p.id) === Number(r.patient_id))) {
+        if (!(state.patientOptions || []).some((p) => Number(p.id) === Number(r.patient_id))) {
           const o = document.createElement('option'); o.value = String(r.patient_id); o.textContent = r.full_name || `مريض #${r.patient_id}`; $('#repPatientSelect').append(o);
         }
         $('#repPatientSelect').value = String(r.patient_id);
@@ -1300,6 +1432,8 @@
       closeModal('reportModal');
       toast(isEdit ? 'تم حفظ تعديلات التقرير.' : 'تم حفظ التقرير وإنشاء ملف PDF.');
       // Move to reports view (fresh list) and open sharing options for the saved report
+      state.pages.reports = 1;
+      state.pages.monthlyReports = 1;
       await switchView('reports', { focus: false });
       if (saved && saved.id) await openShareModal(saved.id);
     } catch (error) { toast(error.message, true); }
@@ -1534,6 +1668,7 @@
               await api(`/api/admin/patients/${id}`, { method: 'DELETE' });
               closeModal('patientDetailModal');
               state.patientsLoaded = false;
+              state.patientOptionsLoaded = false;
               toast('تم حذف ملف المريض.');
               await afterDataChange();
             } catch (error) { toast(error.message, true); }
