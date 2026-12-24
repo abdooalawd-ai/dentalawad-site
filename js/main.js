@@ -969,7 +969,30 @@
     });
   });
 
+  /* ---------- App-like pressed state for touch controls ---------- */
+  function initTouchFeedback() {
+    if (!window.PointerEvent) return;
+    let pressed = null;
+    const clear = () => {
+      if (!pressed) return;
+      pressed.classList.remove('is-pressed');
+      pressed = null;
+    };
+    document.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' || e.button > 0 || !e.target || !e.target.closest) return;
+      const el = e.target.closest('button, a, summary, label, [role="button"]');
+      if (!el || el.disabled) return;
+      clear();
+      pressed = el;
+      el.classList.add('is-pressed');
+    }, { passive: true });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((evt) => document.addEventListener(evt, clear, { passive: true }));
+    window.addEventListener('blur', clear);
+    window.addEventListener('scroll', clear, { passive: true, capture: true });
+  }
+
   /* ---------- Init ---------- */
   updateStepUI();
   updateOnScroll();
+  initTouchFeedback();
 })();

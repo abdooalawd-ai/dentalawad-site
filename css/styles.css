@@ -2399,6 +2399,48 @@ html[dir="ltr"] .hero__title-line { font-size: 0.64em; }
   input, select, textarea { font-size: 16px !important; }
 }
 
+/* ---------- App-like touch behaviour ---------- */
+html {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  overscroll-behavior-y: none;
+}
+body { overscroll-behavior-y: none; }
+a, button, summary, label, [role="button"], input, select, textarea {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+.btn, .mobile-bar__btn, .mobile-nav__link, .mobile-nav__phone, .lang-switch, .nav__link, .nav-toggle,
+.faq-item summary, .service-card__link, .hero-card--bottom, .copy-coords, .wa-float, .choice__body, .slot__body,
+.booking__alt-links a, .footer__links a {
+  -webkit-user-select: none;
+  user-select: none;
+}
+input, textarea, select { -webkit-user-select: text; user-select: text; }
+button:not([disabled]):active, button:not([disabled]).is-pressed,
+.btn:active, .btn.is-pressed,
+.mobile-bar__btn.is-pressed, .mobile-nav__link.is-pressed, .lang-switch.is-pressed, .nav__link.is-pressed,
+.faq-item summary.is-pressed, .service-card__link.is-pressed, .hero-card--bottom.is-pressed,
+.wa-float.is-pressed, .choice.is-pressed .choice__body, .slot.is-pressed .slot__body,
+.booking__alt-links a.is-pressed, .footer__links a.is-pressed {
+  transform: scale(0.97);
+}
+a:active, a.is-pressed { opacity: 0.85; }
+.btn:active, .btn.is-pressed, .mobile-bar__btn:active, .mobile-bar__btn.is-pressed { opacity: 1; }
+
+@media (hover: none) and (pointer: coarse) {
+  .btn--primary:hover, .btn--outline:hover, .service-card:hover, .hero-card--bottom:hover,
+  .wa-float:hover, .footer__links a:hover, .feature:hover .feature__icon, .step:hover,
+  .booking__alt-links a:hover, .mobile-nav__link:hover .icon { transform: none; }
+  .btn--primary:hover { box-shadow: 0 14px 28px -12px rgba(15, 124, 111, 0.62); }
+  .faq-item summary { min-height: 50px; }
+  .service-card__link { min-height: 42px; }
+  .mobile-nav__link { min-height: 48px; }
+  .footer__links a { padding-block: 5px; }
+  .copy-coords { min-width: 40px; min-height: 40px; }
+}
+
 /* ---------- Reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
