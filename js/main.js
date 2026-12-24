@@ -54,6 +54,10 @@
         copiedBtn: '<svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> Details copied',
         toastCopied: 'Request details copied',
         toastCopyFail: "Couldn't copy automatically. Please select and copy the text manually.",
+        copyCoordsLabel: 'Copy coordinates',
+        copiedCoordsLabel: 'Coordinates copied',
+        toastCoordsCopied: 'Coordinates copied',
+        toastCoordsCopyFail: "Couldn't copy automatically. Please copy the coordinates manually.",
       }
     : {
         dateLocale: 'ar-SY-u-nu-latn-ca-gregory',
@@ -83,6 +87,10 @@
         copiedBtn: '<svg class="icon" aria-hidden="true"><use href="#i-check"/></svg> تم نسخ التفاصيل',
         toastCopied: 'تم نسخ تفاصيل الطلب',
         toastCopyFail: 'لم نتمكن من النسخ التلقائي. حدد النص وانسخه يدوياً.',
+        copyCoordsLabel: 'نسخ الإحداثيات',
+        copiedCoordsLabel: 'تم نسخ الإحداثيات',
+        toastCoordsCopied: 'تم نسخ الإحداثيات',
+        toastCoordsCopyFail: 'لم نتمكن من النسخ التلقائي. انسخ الإحداثيات يدوياً.',
       };
 
   const NAV_LABELS = IS_EN
@@ -837,6 +845,33 @@
     textarea.remove();
     return copied;
   }
+
+  /* ---------- Copy clinic coordinates ---------- */
+  $$('[data-copy-coords]').forEach((btn) => {
+    const value = btn.dataset.copyCoords || '';
+    const useEl = btn.querySelector('use');
+    let resetTimer = 0;
+    btn.addEventListener('click', async () => {
+      if (!value) return;
+      const copied = await copyText(value);
+      if (!copied) {
+        showToast(I18N.toastCoordsCopyFail);
+        return;
+      }
+      window.clearTimeout(resetTimer);
+      if (useEl) useEl.setAttribute('href', '#i-check');
+      btn.classList.add('is-copied');
+      btn.setAttribute('aria-label', I18N.copiedCoordsLabel);
+      btn.setAttribute('title', I18N.copiedCoordsLabel);
+      showToast(I18N.toastCoordsCopied);
+      resetTimer = window.setTimeout(() => {
+        if (useEl) useEl.setAttribute('href', '#i-copy');
+        btn.classList.remove('is-copied');
+        btn.setAttribute('aria-label', I18N.copyCoordsLabel);
+        btn.setAttribute('title', I18N.copyCoordsLabel);
+      }, 2200);
+    });
+  });
 
   if (copyBtn) {
     copyBtn.addEventListener('click', async () => {
