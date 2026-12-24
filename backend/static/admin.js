@@ -377,6 +377,7 @@
       buttons.push(`<button type="button" class="act act--gold" data-action="report-from-appointment" data-id="${id}">تقرير طبي</button>`);
       buttons.push(`<button type="button" class="act" data-action="view-patient" data-patient-id="${a.patient_id}">ملف المريض</button>`);
     }
+    buttons.push(`<button type="button" class="act act--danger" data-action="delete-appointment" data-id="${id}">حذف</button>`);
     return buttons.join('');
   }
 
@@ -710,6 +711,7 @@
         <button type="button" class="act act--gold" data-action="report-for-patient" data-patient-id="${p.id}">تقرير طبي جديد</button>
         <button type="button" class="act" data-action="new-appointment" data-patient-id="${p.id}">حجز موعد</button>
         ${p.phone ? `<a class="act" href="https://wa.me/${esc(waNumber(p.phone))}" target="_blank" rel="noopener">واتساب</a>` : ''}
+        <button type="button" class="act act--danger" data-action="delete-patient" data-id="${p.id}">حذف الملف</button>
       </div>
       <div class="info-grid">${info}</div>
       ${alerts.join('')}
@@ -1047,6 +1049,27 @@
             try {
               await api(`/api/admin/reports/${id}`, { method: 'DELETE' });
               toast('تم حذف التقرير.');
+              await afterDataChange();
+            } catch (error) { toast(error.message, true); }
+          });
+          break;
+        case 'delete-appointment':
+          confirmDialog('هل تريد حذف هذا الموعد نهائياً؟ لن يتأثر ملف المريض.', async () => {
+            try {
+              await api(`/api/admin/appointments/${id}`, { method: 'DELETE' });
+              closeModal('patientDetailModal');
+              toast('تم حذف الموعد.');
+              await afterDataChange();
+            } catch (error) { toast(error.message, true); }
+          });
+          break;
+        case 'delete-patient':
+          confirmDialog('سيتم حذف ملف المريض وجميع مواعيده وتقاريره نهائياً، وستتوقف روابط مشاركة تقاريره. هل تريد المتابعة؟', async () => {
+            try {
+              await api(`/api/admin/patients/${id}`, { method: 'DELETE' });
+              closeModal('patientDetailModal');
+              state.patientsLoaded = false;
+              toast('تم حذف ملف المريض.');
               await afterDataChange();
             } catch (error) { toast(error.message, true); }
           });

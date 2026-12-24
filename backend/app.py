@@ -398,6 +398,23 @@ def get_patient(patient_id: int):
         conn.close()
 
 
+@app.delete("/api/admin/patients/<int:patient_id>")
+@admin_required
+def delete_patient(patient_id: int):
+    conn = db.connect()
+    try:
+        row = conn.execute("SELECT id FROM patients WHERE id = ?", (patient_id,)).fetchone()
+        if not row:
+            return api_error("المريض غير موجود.", 404)
+        # Remove the patient's appointments and reports (share links stop working immediately).
+        conn.execute("DELETE FROM appointments WHERE patient_id = ?", (patient_id,))
+        conn.execute("DELETE FROM patients WHERE id = ?", (patient_id,))
+        conn.commit()
+        return jsonify({"ok": True})
+    finally:
+        conn.close()
+
+
 @app.patch("/api/admin/patients/<int:patient_id>")
 @admin_required
 def update_patient(patient_id: int):
@@ -570,6 +587,20 @@ def update_appointment(appt_id: int):
         conn.execute(f"UPDATE appointments SET {cols} WHERE id = ?", [*updates.values(), appt_id])
         conn.commit()
         return jsonify({"appointment": _fetch_appointment(conn, appt_id)})
+    finally:
+        conn.close()
+
+
+@app.delete("/api/admin/appointments/<int:appt_id>")
+@admin_required
+def delete_appointment(appt_id: int):
+    conn = db.connect()
+    try:
+        cur = conn.execute("DELETE FROM appointments WHERE id = ?", (appt_id,))
+        conn.commit()
+        if cur.rowcount == 0:
+            return api_error("الموعد غير موجود.", 404)
+        return jsonify({"ok": True})
     finally:
         conn.close()
 
