@@ -450,8 +450,14 @@ def build_report_pdf(report: dict, patient: dict) -> bytes:
     ]
     left_cell: list = []
     if os.path.exists(STAMP_PATH):
-        stamp_w = 52 * mm
-        stamp_h = stamp_w * (277 / 800)
+        stamp_w = 50 * mm
+        try:
+            from PIL import Image as _PILImage
+            with _PILImage.open(STAMP_PATH) as _stamp_img:
+                _ratio = _stamp_img.height / _stamp_img.width
+        except Exception:
+            _ratio = 300 / 800
+        stamp_h = stamp_w * _ratio
         left_cell.append(ReportLabImage(STAMP_PATH, width=stamp_w, height=stamp_h, mask="auto"))
         left_cell.append(Spacer(1, 1.6 * mm))
         left_cell.append(Paragraph(esc_vis(f"التاريخ: {format_date_ar(visit_date)}"), sign_sub_center))
