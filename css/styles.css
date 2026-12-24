@@ -1211,33 +1211,6 @@ legend { padding: 0; }
   color: var(--gold-400);
 }
 .booking__perks .icon { width: 13px; height: 13px; }
-.booking__alt {
-  max-width: 440px;
-  padding: 20px 22px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 22px;
-  background: rgba(255, 255, 255, 0.055);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
-}
-.booking__alt p { margin-bottom: 12px; font-size: 0.82rem; line-height: 1.7; color: #A9C8C3; }
-.booking__alt-links { display: flex; flex-wrap: wrap; gap: 9px; }
-.booking__alt-links a {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.09);
-  color: #fff;
-  font-size: 0.9rem;
-  font-weight: 600;
-  line-height: 1.5;
-  transition: background-color 0.25s, transform 0.25s var(--ease);
-}
-.booking__alt-links a:hover { background: rgba(255, 255, 255, 0.17); transform: translateY(-2px); }
-.booking__alt-links .icon { width: 17px; height: 17px; color: var(--gold-400); }
 .booking__note {
   display: flex;
   align-items: flex-start;
@@ -2295,9 +2268,6 @@ a.footer__contact-main:hover { color: var(--gold-400); }
   .booking__lead { font-size: 0.95rem; }
   .booking__perks { margin: 20px 0 24px; gap: 9px; }
   .booking__perks li { font-size: 0.89rem; }
-  .booking__alt { padding: 17px 16px; border-radius: 20px; }
-  .booking__alt-links { gap: 8px; }
-  .booking__alt-links a { flex: 1 1 auto; justify-content: center; padding: 9px 13px; font-size: 0.85rem; }
   .booking__card { padding: 24px 18px 22px; border-radius: 24px; }
   .booking__card::before { inset-inline: 24px; }
   .booking-steps { margin-bottom: 22px; }
@@ -2413,7 +2383,7 @@ a, button, summary, label, [role="button"], input, select, textarea {
 }
 .btn, .mobile-bar__btn, .mobile-nav__link, .mobile-nav__phone, .lang-switch, .nav__link, .nav-toggle,
 .faq-item summary, .service-card__link, .hero-card--bottom, .copy-coords, .wa-float, .choice__body, .slot__body,
-.booking__alt-links a, .footer__links a {
+.footer__links a {
   -webkit-user-select: none;
   user-select: none;
 }
@@ -2423,7 +2393,7 @@ button:not([disabled]):active, button:not([disabled]).is-pressed,
 .mobile-bar__btn.is-pressed, .mobile-nav__link.is-pressed, .lang-switch.is-pressed, .nav__link.is-pressed,
 .faq-item summary.is-pressed, .service-card__link.is-pressed, .hero-card--bottom.is-pressed,
 .wa-float.is-pressed, .choice.is-pressed .choice__body, .slot.is-pressed .slot__body,
-.booking__alt-links a.is-pressed, .footer__links a.is-pressed {
+.footer__links a.is-pressed {
   transform: scale(0.97);
 }
 a:active, a.is-pressed { opacity: 0.85; }
@@ -2432,7 +2402,7 @@ a:active, a.is-pressed { opacity: 0.85; }
 @media (hover: none) and (pointer: coarse) {
   .btn--primary:hover, .btn--outline:hover, .service-card:hover, .hero-card--bottom:hover,
   .wa-float:hover, .footer__links a:hover, .feature:hover .feature__icon, .step:hover,
-  .booking__alt-links a:hover, .mobile-nav__link:hover .icon { transform: none; }
+  .mobile-nav__link:hover .icon { transform: none; }
   .btn--primary:hover { box-shadow: 0 14px 28px -12px rgba(15, 124, 111, 0.62); }
   .faq-item summary { min-height: 50px; }
   .service-card__link { min-height: 42px; }
