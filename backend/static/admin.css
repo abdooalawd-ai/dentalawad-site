@@ -41,6 +41,7 @@ a{color:inherit;text-decoration:none}
 .pill .icon{width:14px;height:14px}
 .login-card h1{margin-top:10px;font-size:1.45rem;font-weight:700;color:var(--ink);line-height:1.5}
 .login-sub{margin:6px auto 18px;max-width:34ch;font-size:.86rem;line-height:1.8;color:var(--muted)}
+.login-hint{margin:12px auto 0;font-size:.75rem;line-height:1.7;color:var(--muted)}
 .login-card form{text-align:start}
 .back-link{display:inline-block;margin-top:16px;font-size:.82rem;font-weight:600;color:var(--teal-700)}
 .back-link:hover{color:var(--ink)}
@@ -104,6 +105,11 @@ a{color:inherit;text-decoration:none}
 .two-col .panel{margin-bottom:0}
 
 .toolbar{display:flex;flex-direction:column;gap:10px;margin-bottom:14px}
+.month-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.month-nav{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.month-picker{height:40px;padding:6px 10px;border:1.5px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);font-size:.86rem;direction:ltr;outline:none;transition:border-color .2s,box-shadow .2s}
+.month-picker:focus{border-color:var(--teal);box-shadow:0 0 0 4px rgba(15,124,111,.1)}
+.panel-count{font-size:.78rem;white-space:nowrap}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{padding:6px 13px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--ink-700);font-size:.79rem;font-weight:500;line-height:1.5;transition:background-color .2s,color .2s,border-color .2s}
 .chip:hover{border-color:var(--teal);color:var(--teal-700)}
@@ -273,8 +279,8 @@ a{color:inherit;text-decoration:none}
   .sidenav{display:none}
   .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .two-col{grid-template-columns:1fr}
-  .bottom-nav{display:grid;position:fixed;bottom:0;inset-inline:0;z-index:70;grid-template-columns:repeat(4,1fr);background:rgba(255,255,255,.97);backdrop-filter:blur(14px);border-top:1px solid rgba(10,41,39,.08);padding:7px 6px calc(7px + env(safe-area-inset-bottom));box-shadow:0 -12px 30px -24px rgba(10,41,39,.4)}
-  .bottom-link{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:5px 2px;border:0;background:none;color:#718481;font-size:.69rem;font-weight:600;line-height:1.3}
+  .bottom-nav{display:grid;position:fixed;bottom:0;inset-inline:0;z-index:70;grid-template-columns:repeat(5,minmax(0,1fr));background:rgba(255,255,255,.97);backdrop-filter:blur(14px);border-top:1px solid rgba(10,41,39,.08);padding:7px 4px calc(7px + env(safe-area-inset-bottom));box-shadow:0 -12px 30px -24px rgba(10,41,39,.4)}
+  .bottom-link{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:5px 1px;border:0;background:none;color:#718481;font-size:.66rem;font-weight:600;line-height:1.3;min-width:0;white-space:nowrap}
   .bottom-link .icon{width:21px;height:21px}
   .bottom-link.is-active{color:var(--teal-dark)}
   .app-main{padding-bottom:76px}
@@ -324,6 +330,10 @@ a{color:inherit;text-decoration:none}
   .chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:3px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
   .chips::-webkit-scrollbar{display:none}
   .chip{flex:none}
+  .month-bar{gap:8px}
+  .month-nav{flex:1 1 100%;justify-content:space-between}
+  .month-picker{flex:1 1 auto;min-width:0}
+  .month-bar > .btn{width:100%}
 }
 
 @keyframes sheetIn{from{opacity:.6;transform:translateY(30px)}to{opacity:1;transform:none}}

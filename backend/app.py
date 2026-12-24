@@ -39,13 +39,18 @@ if not _secret:
     _secret = secrets.token_urlsafe(48)
     print("WARNING: SECRET_KEY is not set; using an ephemeral key (sessions reset on restart).", flush=True)
 
+try:
+    SESSION_LIFETIME_DAYS = max(1, min(90, int(os.environ.get("SESSION_LIFETIME_DAYS") or "15")))
+except ValueError:
+    SESSION_LIFETIME_DAYS = 15
+
 app.config.update(
     SECRET_KEY=_secret,
     SESSION_COOKIE_NAME="clinic_admin_session",
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=env_bool("SESSION_COOKIE_SECURE", True),
-    PERMANENT_SESSION_LIFETIME=timedelta(days=7),
+    PERMANENT_SESSION_LIFETIME=timedelta(days=SESSION_LIFETIME_DAYS),
     MAX_CONTENT_LENGTH=14 * 1024 * 1024,
     JSON_AS_ASCII=False,
 )
@@ -311,6 +316,7 @@ def me():
         "csrf": session["csrf"],
         "doctor_name": DOCTOR_NAME,
         "share_expiry_days": SHARE_EXPIRY_DAYS,
+        "session_days": SESSION_LIFETIME_DAYS,
     })
 
 
@@ -1034,6 +1040,71 @@ def ai_enhance_report():
     if not any(parsed.get(key) for key in active):
         return api_error("تعذّر قراءة استجابة خدمة الذكاء الاصطناعي. حاول مرة أخرى.", 502)
     return jsonify({"ok": True, "fields": enhanced, "model": AI_MODEL})
+
+
+@app.get("/api/admin/monthly-reports")
+@admin_required
+def monthly_reports():
+    month = clean(request.args.get("month"), 7)
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+        month = db.today_clinic()[:7]
+    conn = db.connect()
+    try:
+        reports = db.rows_to_list(conn.execute(
+            """SELECT r.id, r.patient_id, r.appointment_id, r.title, r.visit_date, r.created_at, r.updated_at,
+                      r.share_expires_at,
+                      CASE WHEN r.share_token IS NOT NULL AND r.share_expires_at > ? THEN 1 ELSE 0 END AS share_active,
+                      p.full_name, p.code AS patient_code, p.phone AS patient_phone
+               FROM reports r JOIN patients p ON p.id = r.patient_id
+               WHERE substr(r.visit_date, 1, 7) = ?
+               ORDER BY r.visit_date DESC, r.id DESC LIMIT 500""",
+            (db.now_utc(), month),
+        ).fetchall())
+        appt_rows = conn.execute(
+            "SELECT status, COUNT(*) AS c FROM appointments WHERE substr(date, 1, 7) = ? GROUP BY status",
+            (month,),
+        ).fetchall()
+        status_counts = {status: 0 for status in db.APPOINTMENT_STATUSES}
+        for row in appt_rows:
+            if row["status"] in status_counts:
+                status_counts[row["status"]] = int(row["c"])
+        new_patients = int(conn.execute(
+            "SELECT COUNT(*) AS c FROM patients WHERE substr(created_at, 1, 7) = ?", (month,)
+        ).fetchone()["c"])
+        services = db.rows_to_list(conn.execute(
+            """SELECT service, COUNT(*) AS count FROM appointments
+               WHERE substr(date, 1, 7) = ? GROUP BY service ORDER BY count DESC, service ASC LIMIT 6""",
+            (month,),
+        ).fetchall())
+        month_rows = conn.execute(
+            """SELECT substr(visit_date, 1, 7) AS m FROM reports
+               UNION SELECT substr(date, 1, 7) AS m FROM appointments
+               UNION SELECT substr(created_at, 1, 7) AS m FROM patients"""
+        ).fetchall()
+        current = db.today_clinic()[:7]
+        months = sorted(
+            {row["m"] for row in month_rows if row["m"] and re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", row["m"])}
+            | {current, month},
+            reverse=True,
+        )
+        return jsonify({
+            "month": month,
+            "today": db.today_clinic(),
+            "stats": {
+                "reports": len(reports),
+                "appointments": sum(status_counts.values()),
+                "completed": status_counts["completed"],
+                "pending": status_counts["pending"],
+                "confirmed": status_counts["confirmed"],
+                "cancelled": status_counts["cancelled"],
+                "new_patients": new_patients,
+            },
+            "services": services,
+            "reports": reports,
+            "available_months": months,
+        })
+    finally:
+        conn.close()
 
 
 @app.get("/api/admin/reports")
