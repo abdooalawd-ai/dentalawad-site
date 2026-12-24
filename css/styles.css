@@ -1058,6 +1058,7 @@ legend { padding: 0; }
   background: var(--mint-100);
   box-shadow: 0 32px 62px -34px rgba(10, 41, 39, 0.38);
 }
+.about__main picture, .about__small picture { width: 100%; height: 100%; }
 .about__main img { width: 100%; height: 100%; object-fit: cover; }
 .about__small {
   position: absolute;
