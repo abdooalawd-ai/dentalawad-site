@@ -27,10 +27,12 @@ from reportlab.platypus import (
     Table,
     TableStyle,
 )
+from reportlab.platypus import Image as ReportLabImage
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 FONT_DIR = os.path.join(BASE_DIR, "fonts")
 LOGO_PATH = os.path.join(BASE_DIR, "static", "logo.png")
+STAMP_PATH = os.path.join(BASE_DIR, "static", "stamp.png")
 
 CLINIC_PHONE = "+963 932 480 595"
 CLINIC_EMAIL = "info@dentalawad.com"
@@ -323,6 +325,7 @@ def build_report_pdf(report: dict, patient: dict) -> bytes:
     sign_name = ParagraphStyle("SignName", parent=base, fontName=FONT_BOLD, fontSize=12.6, leading=19, textColor=TEAL_DARK)
     sign_sub = ParagraphStyle("SignSub", parent=base, fontName=FONT_REGULAR, fontSize=8.5, leading=14, textColor=MUTED)
     sign_sub_left = ParagraphStyle("SignSubL", parent=sign_sub, alignment=TA_LEFT)
+    sign_sub_center = ParagraphStyle("SignSubC", parent=sign_sub, alignment=TA_CENTER)
     sign_line = ParagraphStyle("SignLine", parent=base, fontName=FONT_REGULAR, fontSize=9, leading=15, textColor=TEXT)
     sign_line_left = ParagraphStyle("SignLineL", parent=sign_line, alignment=TA_LEFT)
 
@@ -435,36 +438,47 @@ def build_report_pdf(report: dict, patient: dict) -> bytes:
         )
         story.append(Paragraph(esc_vis("تنبيه طبي — الحساسية: " + allergies), alert_style))
 
-    story.append(Spacer(1, 3.5 * mm))
+    story.append(Spacer(1, 2.5 * mm))
 
-    # Doctor signature card
+    # Doctor signature card (with clinic stamp)
     right_cell = [
         Paragraph(esc_vis("الطبيب المعالج"), sign_label),
         Paragraph(esc_vis(doctor_name), sign_name),
         Paragraph(esc_vis(CLINIC_SPECIALTY), sign_sub),
+        Spacer(1, 2 * mm),
+        Paragraph(esc_vis("التوقيع: ................................"), sign_line),
     ]
-    left_cell = [
-        Paragraph(esc_vis("التوقيع"), sign_label_left),
-        Spacer(1, 5.5 * mm),
-        Paragraph(esc_vis("......................................"), sign_line_left),
-        Spacer(1, 1.6 * mm),
-        Paragraph(esc_vis(f"التاريخ: {format_date_ar(visit_date)}"), sign_sub_left),
-    ]
-    sign_table = Table([[left_cell, right_cell]], colWidths=[available * 0.4, available * 0.6], hAlign="RIGHT")
+    left_cell: list = []
+    if os.path.exists(STAMP_PATH):
+        stamp_w = 52 * mm
+        stamp_h = stamp_w * (277 / 800)
+        left_cell.append(ReportLabImage(STAMP_PATH, width=stamp_w, height=stamp_h, mask="auto"))
+        left_cell.append(Spacer(1, 1.6 * mm))
+        left_cell.append(Paragraph(esc_vis(f"التاريخ: {format_date_ar(visit_date)}"), sign_sub_center))
+    else:
+        left_cell.extend([
+            Paragraph(esc_vis("التوقيع"), sign_label_left),
+            Spacer(1, 5.5 * mm),
+            Paragraph(esc_vis("......................................"), sign_line_left),
+            Spacer(1, 1.6 * mm),
+            Paragraph(esc_vis(f"التاريخ: {format_date_ar(visit_date)}"), sign_sub_left),
+        ])
+    sign_table = Table([[left_cell, right_cell]], colWidths=[available * 0.46, available * 0.54], hAlign="RIGHT")
     sign_style = [
         ("BACKGROUND", (0, 0), (-1, -1), MINT_50),
         ("BOX", (0, 0), (-1, -1), 0.8, MINT_200),
         ("LINEBEFORE", (1, 0), (1, 0), 0.7, MINT_200),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (0, 0), 12),
+        ("ALIGN", (0, 0), (0, 0), "CENTER"),
+        ("LEFTPADDING", (0, 0), (0, 0), 10),
         ("RIGHTPADDING", (0, 0), (0, 0), 10),
         ("LEFTPADDING", (1, 0), (1, 0), 12),
         ("RIGHTPADDING", (1, 0), (1, 0), 14),
-        ("TOPPADDING", (0, 0), (-1, -1), 8),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
     ]
     sign_table.setStyle(_rounded_table_style(sign_style, 10))
-    story.append(KeepTogether([sign_table, Spacer(1, 2.5 * mm), Paragraph(
+    story.append(KeepTogether([sign_table, Spacer(1, 2 * mm), Paragraph(
         esc_vis("هذا التقرير صادر إلكترونياً عن عيادة الدكتور عبدالله العوض — الحسينية، ريف دمشق، سوريا"),
         note_style,
     )]))
