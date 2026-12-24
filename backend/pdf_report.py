@@ -76,7 +76,9 @@ def vis(text: str) -> str:
     text = str(text or "")
     if not text:
         return ""
-    return get_display(_reshaper.reshape(text))
+    # Force an RTL base direction so lines that start with a Latin drug name
+    # (e.g. "Amoxicillin 500mg — ...") keep the medication name first when read RTL.
+    return get_display(_reshaper.reshape(text), base_dir="R")
 
 
 def esc_vis(text: str) -> str:
