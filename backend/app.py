@@ -1,6 +1,8 @@
 """Clinic admin backend: auth, patients, appointments, reports + PDF sharing."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import io
 import json
 import os
@@ -86,6 +88,15 @@ AI_API_KEY = (os.environ.get("AI_API_KEY") or os.environ.get("OPENAI_API_KEY") o
 AI_BASE_URL = (os.environ.get("AI_BASE_URL") or os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
 AI_MODEL = (os.environ.get("AI_MODEL") or os.environ.get("OPENAI_MODEL") or "gpt-4o-mini").strip()
 AI_TIMEOUT_SECONDS = 45
+
+# WhatsApp Cloud API (automatic replies to patient messages inside the 24h service window)
+WA_ACCESS_TOKEN = (os.environ.get("WHATSAPP_ACCESS_TOKEN") or "").strip()
+WA_PHONE_NUMBER_ID = (os.environ.get("WHATSAPP_PHONE_NUMBER_ID") or "").strip()
+WA_VERIFY_TOKEN = (os.environ.get("WHATSAPP_VERIFY_TOKEN") or "").strip()
+WA_APP_SECRET = (os.environ.get("WHATSAPP_APP_SECRET") or "").strip()
+WA_API_VERSION = (os.environ.get("WHATSAPP_API_VERSION") or "v23.0").strip()
+WA_GRAPH_BASE = (os.environ.get("WHATSAPP_GRAPH_BASE") or "https://graph.facebook.com").rstrip("/")
+WA_TIMEOUT_SECONDS = 10
 
 db.init_db()
 db.seed_admin()
@@ -831,6 +842,319 @@ def public_booking():
         return jsonify({"ok": True}), 201
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------------------
+# WhatsApp Cloud API: webhook + automatic replies (24h service window)
+# ---------------------------------------------------------------------------
+def wa_configured() -> bool:
+    return bool(WA_ACCESS_TOKEN and WA_PHONE_NUMBER_ID and WA_VERIFY_TOKEN and WA_APP_SECRET)
+
+
+def _wa_extract_text(msg: dict[str, Any]) -> str:
+    mtype = str(msg.get("type") or "text")
+    if mtype == "text":
+        return clean((msg.get("text") or {}).get("body"), 4096)
+    if mtype == "button":
+        return clean((msg.get("button") or {}).get("text"), 1024)
+    if mtype == "interactive":
+        inter = msg.get("interactive") if isinstance(msg.get("interactive"), dict) else {}
+        for key in ("button_reply", "list_reply"):
+            reply = inter.get(key)
+            if isinstance(reply, dict):
+                return clean(reply.get("title") or reply.get("id"), 1024)
+    if mtype in ("image", "video", "document", "audio", "sticker"):
+        media = msg.get(mtype) if isinstance(msg.get(mtype), dict) else {}
+        return clean(media.get("caption") or f"[{mtype}]", 1024)
+    if mtype == "location":
+        loc = msg.get("location") if isinstance(msg.get("location"), dict) else {}
+        return clean(f"[location {loc.get('latitude', '')},{loc.get('longitude', '')}]", 1024)
+    return ""
+
+
+def _wa_reply_ar(text: str, profile_name: str) -> str:
+    greet = f"أهلاً {profile_name} 👋" if profile_name else "أهلاً بكم 👋"
+    hours = "ساعات العمل: يومياً من 10:00 صباحاً حتى 8:00 مساءً."
+    booking = "الحجز أونلاين: https://dentalawad.com/#booking"
+    phone = "الهاتف: +963 932 480 595"
+    footer = "\n— رسالة آلية من عيادة الدكتور عبدالله العوض"
+    emergency = bool(re.search(r"(?<!\w)(?:ألم|الم|وجع|تورم|نزيف|طوارئ)(?!\w)", text)) or any(k in text for k in ("emergency", "pain", "swelling", "bleeding"))
+    if emergency:
+        body = (
+            f"{greet}\nإذا كنتم تعانون من ألم شديد أو تورم أو نزيف غير طبيعي، يرجى الاتصال بالعيادة مباشرة على +963 932 480 595 أو مراجعة أقرب طوارئ أسنان. "
+            f"سيتواصل معكم فريق العيادة في أقرب وقت خلال ساعات العمل.\n{hours}"
+        )
+    elif any(k in text for k in ("عنوان", "موقع", "مكان", "وين", "فين", "address", "location", "map", "where")):
+        body = (
+            f"{greet}\nعنوان العيادة: الحسينية، ريف دمشق، سوريا.\n"
+            "الموقع على خرائط Google: https://www.google.com/maps/search/?api=1&query=33.423892,36.354022\n"
+            f"{hours}"
+        )
+    elif any(k in text for k in ("سعر", "تكلفة", "كم", "price", "cost")):
+        body = (
+            f"{greet}\nتختلف التكلفة حسب الحالة ونوع العلاج، وننصح بحجز موعد للفحص وشرح الخيارات والتكلفة قبل البدء.\n"
+            f"{booking}\n{phone}"
+        )
+    elif any(k in text for k in ("تقرير", "report", "نتيجة", "نتائج")):
+        body = (
+            f"{greet}\nللاستفسار عن التقارير الطبية يرجى التواصل مع العيادة على الرقم +963 932 480 595، "
+            "وسنعود إليكم في أقرب وقت خلال ساعات العمل."
+        )
+    elif any(k in text for k in ("موعد", "حجز", "احجز", "appointment", "book")):
+        body = f"{greet}\nلحجز موعد في عيادة الدكتور عبدالله العوض:\n• {booking}\n• {phone}\n{hours}"
+    elif any(k in text for k in ("ساعات", "دوام", "وقت", "متى", "تفتح", "hours", "open", "time")):
+        body = f"{greet}\n{hours}\n{booking}\n{phone}"
+    elif any(k in text for k in ("شكرا", "شكراً", "مشكور", "thanks", "thank")):
+        body = f"{greet}\nشكراً لتواصلكم معنا. نتمنى لكم دوام الصحة والعافية."
+    else:
+        body = (
+            f"{greet}\nوصلتنا رسالتكم في عيادة الدكتور عبدالله العوض، وسيتواصل معكم فريق العيادة في أقرب وقت خلال ساعات العمل.\n"
+            f"{hours}\n{booking}\n{phone}"
+        )
+    return body + footer
+
+
+def _wa_reply_en(text: str, profile_name: str) -> str:
+    greet = f"Hello {profile_name} 👋" if profile_name else "Hello 👋"
+    hours = "Working hours: daily from 10:00 AM to 8:00 PM."
+    booking = "Book online: https://dentalawad.com/en/#booking"
+    phone = "Phone: +963 932 480 595"
+    footer = "\n— Automated message from Dr. Abdullah Al-Awad Clinic"
+    if any(k in text for k in ("emergency", "pain", "swelling", "bleeding", "toothache", "bleeding")):
+        body = (
+            f"{greet}\nIf you have severe pain, swelling, or unusual bleeding, please call the clinic directly at +963 932 480 595 "
+            f"or visit the nearest dental emergency service. Our team will get back to you soon during working hours.\n{hours}"
+        )
+    elif any(k in text for k in ("address", "location", "map", "where", "directions")):
+        body = (
+            f"{greet}\nClinic address: Al-Husseiniyah, Rif Dimashq, Syria.\n"
+            "Google Maps: https://www.google.com/maps/search/?api=1&query=33.423892,36.354022\n"
+            f"{hours}"
+        )
+    elif any(k in text for k in ("price", "cost", "how much", "fee")):
+        body = (
+            f"{greet}\nThe cost depends on your case and treatment type. We recommend booking an appointment for an examination "
+            f"and a clear explanation of options and expected cost before starting.\n{booking}\n{phone}"
+        )
+    elif any(k in text for k in ("report", "result")):
+        body = (
+            f"{greet}\nFor medical reports, please contact the clinic at +963 932 480 595 and our team will get back to you "
+            "soon during working hours."
+        )
+    elif any(k in text for k in ("appointment", "book", "booking", "schedule")):
+        body = f"{greet}\nTo book an appointment at Dr. Abdullah Al-Awad Clinic:\n• {booking}\n• {phone}\n{hours}"
+    elif any(k in text for k in ("hours", "open", "time", "when")):
+        body = f"{greet}\n{hours}\n{booking}\n{phone}"
+    elif any(k in text for k in ("thank", "thanks")):
+        body = f"{greet}\nThank you for contacting us. We wish you good health."
+    else:
+        body = (
+            f"{greet}\nThank you for your message. Our clinic team will get back to you soon during working hours.\n"
+            f"{hours}\n{booking}\n{phone}"
+        )
+    return body + footer
+
+
+def _wa_auto_reply(text: str, profile_name: str) -> str:
+    raw = str(text or "").strip()
+    if re.search(r"[\u0600-\u06FF]", raw):
+        return _wa_reply_ar(raw, profile_name)
+    return _wa_reply_en(raw.lower(), profile_name)
+
+
+def _wa_send_text(to_phone: str, body: str) -> tuple[bool, str, dict[str, Any]]:
+    url = f"{WA_GRAPH_BASE}/{WA_API_VERSION}/{WA_PHONE_NUMBER_ID}/messages"
+    payload = {
+        "messaging_product": "whatsapp",
+        "recipient_type": "individual",
+        "to": to_phone,
+        "type": "text",
+        "text": {"preview_url": False, "body": body[:4096]},
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {WA_ACCESS_TOKEN}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=WA_TIMEOUT_SECONDS) as resp:
+            raw = resp.read(1024 * 1024)
+            data = json.loads(raw.decode("utf-8", errors="replace")) if raw else {}
+            return True, "", data if isinstance(data, dict) else {}
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = exc.read(1000).decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        print(f"WhatsApp send failed: HTTP {exc.code}: {detail[:300]}", flush=True)
+        return False, f"HTTP {exc.code}", {}
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        print(f"WhatsApp send failed: {type(exc).__name__}", flush=True)
+        return False, type(exc).__name__, {}
+
+
+def _wa_save_message(conn: sqlite3.Connection, *, wa_id: str, phone: str, profile_name: str,
+                     direction: str, body: str, msg_type: str, status: str, is_auto: int) -> int:
+    now = db.now_utc()
+    cur = conn.execute(
+        """INSERT OR IGNORE INTO whatsapp_messages
+           (wa_message_id, phone, profile_name, direction, body, msg_type, status, is_auto, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (wa_id, phone, profile_name, direction, body, msg_type, status, is_auto, now, now),
+    )
+    conn.commit()
+    return int(cur.rowcount or 0)
+
+
+def _wa_process_inbound(msg: dict[str, Any], contacts: dict[str, str]) -> int:
+    msg_id = clean(msg.get("id"), 200)
+    from_phone = re.sub(r"\D", "", str(msg.get("from") or ""))
+    if not msg_id or not from_phone:
+        return 0
+    mtype = clean(msg.get("type") or "text", 30)
+    text = _wa_extract_text(msg)
+    profile_name = clean(contacts.get(from_phone, ""), 80)
+    conn = db.connect()
+    try:
+        inserted = _wa_save_message(
+            conn, wa_id=msg_id, phone=from_phone, profile_name=profile_name,
+            direction="in", body=text, msg_type=mtype, status="received", is_auto=0,
+        )
+    finally:
+        conn.close()
+    if not inserted:
+        return 0
+
+    # Reply immediately inside the 24h customer service window (non-template service message).
+    if WA_ACCESS_TOKEN and WA_PHONE_NUMBER_ID:
+        reply = _wa_auto_reply(text, profile_name)
+        ok, _err, data = _wa_send_text(from_phone, reply)
+        out_id = "local-" + secrets.token_hex(8)
+        if ok:
+            try:
+                out_id = clean(data["messages"][0]["id"], 200) or out_id
+            except (KeyError, IndexError, TypeError):
+                pass
+        conn = db.connect()
+        try:
+            _wa_save_message(
+                conn, wa_id=out_id, phone=from_phone, profile_name=profile_name,
+                direction="out", body=reply, msg_type="text",
+                status="sent" if ok else "failed", is_auto=1,
+            )
+        finally:
+            conn.close()
+    return 1
+
+
+def _handle_whatsapp_webhook(data: Any) -> int:
+    if not isinstance(data, dict):
+        return 0
+    processed = 0
+    for entry in data.get("entry") or []:
+        if not isinstance(entry, dict):
+            continue
+        for change in entry.get("changes") or []:
+            if not isinstance(change, dict) or change.get("field") != "messages":
+                continue
+            value = change.get("value") if isinstance(change.get("value"), dict) else {}
+            metadata = value.get("metadata") if isinstance(value.get("metadata"), dict) else {}
+            incoming_phone_id = str(metadata.get("phone_number_id") or "")
+            if WA_PHONE_NUMBER_ID and incoming_phone_id and incoming_phone_id != WA_PHONE_NUMBER_ID:
+                continue
+
+            contacts: dict[str, str] = {}
+            for contact in value.get("contacts") or []:
+                if isinstance(contact, dict) and contact.get("wa_id"):
+                    wa_id = re.sub(r"\D", "", str(contact.get("wa_id")))
+                    profile = contact.get("profile") if isinstance(contact.get("profile"), dict) else {}
+                    contacts[wa_id] = clean(profile.get("name"), 80)
+
+            statuses = value.get("statuses") or []
+            if isinstance(statuses, list) and statuses:
+                conn = db.connect()
+                try:
+                    for status_update in statuses:
+                        if not isinstance(status_update, dict):
+                            continue
+                        sid = clean(status_update.get("id"), 200)
+                        new_status = clean(status_update.get("status"), 20)
+                        if sid and new_status in ("sent", "delivered", "read", "failed"):
+                            conn.execute(
+                                "UPDATE whatsapp_messages SET status = ?, updated_at = ? WHERE wa_message_id = ? AND direction = 'out'",
+                                (new_status, db.now_utc(), sid),
+                            )
+                    conn.commit()
+                finally:
+                    conn.close()
+
+            for msg in value.get("messages") or []:
+                if isinstance(msg, dict):
+                    processed += _wa_process_inbound(msg, contacts)
+    return processed
+
+
+@app.get("/api/whatsapp/webhook")
+def whatsapp_webhook_verify():
+    mode = request.args.get("hub.mode") or ""
+    token = request.args.get("hub.verify_token") or ""
+    challenge = request.args.get("hub.challenge") or ""
+    if not WA_VERIFY_TOKEN:
+        return Response("WhatsApp webhook is not configured.", status=503, mimetype="text/plain")
+    if mode == "subscribe" and token and secrets.compare_digest(token, WA_VERIFY_TOKEN):
+        return Response(challenge, status=200, mimetype="text/plain")
+    return Response("Forbidden", status=403, mimetype="text/plain")
+
+
+@app.post("/api/whatsapp/webhook")
+def whatsapp_webhook_receive():
+    raw = request.get_data(cache=False)
+    if not WA_APP_SECRET:
+        return Response("WhatsApp webhook is not configured.", status=503, mimetype="text/plain")
+    signature = request.headers.get("X-Hub-Signature-256") or ""
+    expected = "sha256=" + hmac.new(WA_APP_SECRET.encode("utf-8"), raw, hashlib.sha256).hexdigest()
+    if not signature or not hmac.compare_digest(signature, expected):
+        return Response("Invalid signature", status=403, mimetype="text/plain")
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return Response("Bad request", status=400, mimetype="text/plain")
+    processed = _handle_whatsapp_webhook(data)
+    return jsonify({"ok": True, "processed": processed})
+
+
+@app.get("/api/admin/whatsapp/messages")
+@admin_required
+def admin_whatsapp_messages():
+    try:
+        limit = int(request.args.get("limit") or 20)
+    except (TypeError, ValueError):
+        limit = 20
+    limit = max(1, min(100, limit))
+    conn = db.connect()
+    try:
+        rows = db.rows_to_list(conn.execute(
+            "SELECT * FROM whatsapp_messages ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall())
+    finally:
+        conn.close()
+    for row in rows:
+        digits = re.sub(r"\D", "", str(row.get("phone") or ""))
+        row["display_phone"] = db.pretty_phone("+" + digits) if digits else ""
+        row["is_auto"] = bool(row.get("is_auto"))
+    ready = wa_configured()
+    return jsonify({
+        "configured": ready,
+        "auto_reply": ready,
+        "webhook_url": base_url() + "/api/whatsapp/webhook",
+        "messages": rows,
+    })
 
 
 # ---------------------------------------------------------------------------

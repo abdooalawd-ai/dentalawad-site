@@ -120,6 +120,22 @@ CREATE TABLE IF NOT EXISTS patient_images (
 );
 CREATE INDEX IF NOT EXISTS idx_patient_images_patient ON patient_images(patient_id);
 
+CREATE TABLE IF NOT EXISTS whatsapp_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    wa_message_id TEXT UNIQUE,
+    phone TEXT NOT NULL DEFAULT '',
+    profile_name TEXT NOT NULL DEFAULT '',
+    direction TEXT NOT NULL DEFAULT 'in',
+    body TEXT NOT NULL DEFAULT '',
+    msg_type TEXT NOT NULL DEFAULT 'text',
+    status TEXT NOT NULL DEFAULT 'received',
+    is_auto INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_whatsapp_created ON whatsapp_messages(created_at);
+CREATE INDEX IF NOT EXISTS idx_whatsapp_phone ON whatsapp_messages(phone, created_at);
+
 CREATE TABLE IF NOT EXISTS login_attempts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ip TEXT NOT NULL,

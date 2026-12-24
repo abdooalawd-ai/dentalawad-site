@@ -461,6 +461,48 @@
       emptyText: 'ستظهر هنا المواعيد القادمة بانتظار التأكيد أو المؤكدة.',
     });
     renderRecentPatients($('#recentPatients'), data.recent_patients || []);
+    await loadWhatsAppPanel().catch(() => {});
+  }
+
+  async function loadWhatsAppPanel() {
+    const data = await api('/api/admin/whatsapp/messages?limit=8');
+    const badge = $('#waStatusBadge');
+    const hint = $('#waStatusHint');
+    const list = $('#waMessageList');
+    if (!badge || !hint || !list) return;
+    if (data.configured) {
+      badge.className = 'badge badge--shared';
+      badge.textContent = 'الرد التلقائي مفعّل';
+      hint.textContent = `يرد النظام تلقائياً على رسائل المرضى الواردة عبر واتساب خلال نافذة 24 ساعة (Service Messages — أول 1000 رسالة شهرياً مجانية لكل رقم). رابط الـ Webhook: ${data.webhook_url}`;
+    } else {
+      badge.className = 'badge badge--unshared';
+      badge.textContent = 'غير مفعّل';
+      hint.textContent = `لتفعيل الرد التلقائي عبر WhatsApp Cloud API أضف متغيرات البيئة: WHATSAPP_ACCESS_TOKEN و WHATSAPP_PHONE_NUMBER_ID و WHATSAPP_APP_SECRET (و WHATSAPP_VERIFY_TOKEN) ثم أعد النشر. رابط الـ Webhook: ${data.webhook_url}`;
+    }
+    const messages = data.messages || [];
+    list.innerHTML = messages.length ? messages.map(waMessageRow).join('') : emptyBox(
+      'لا توجد رسائل واتساب بعد',
+      data.configured ? 'ستظهر هنا رسائل المرضى الواردة والردود التلقائية.' : 'بعد ربط الـ Webhook في Meta ستظهر الرسائل الواردة هنا.'
+    );
+  }
+
+  function waMessageRow(m) {
+    const isOut = m.direction === 'out';
+    const statusLabels = { sent: 'تم الإرسال', delivered: 'تم التسليم', read: 'تمت القراءة', failed: 'فشل الإرسال', received: 'واردة' };
+    const statusText = isOut ? ` · ${statusLabels[m.status] || m.status || ''}` : '';
+    const autoText = m.is_auto ? ' · رد تلقائي' : '';
+    const name = m.profile_name || (isOut ? 'رد تلقائي' : 'مريض واتساب');
+    return `<div class="wa-msg">
+      <span class="wa-dir wa-dir--${isOut ? 'out' : 'in'}">${isOut ? 'صادر' : 'وارد'}</span>
+      <div class="wa-msg__main">
+        <div class="wa-msg__body">${nl2br(m.body || '')}</div>
+        <div class="wa-msg__meta">
+          <span>${esc(name)}</span>
+          <span dir="ltr">${esc(m.display_phone || m.phone || '')}</span>
+          <span>${esc(fmtDateTime(m.created_at))}${statusText ? esc(statusText) : ''}${autoText ? esc(autoText) : ''}</span>
+        </div>
+      </div>
+    </div>`;
   }
 
   function emptyBox(title, text = '') {
