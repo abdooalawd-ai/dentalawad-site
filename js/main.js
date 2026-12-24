@@ -969,6 +969,49 @@
     });
   });
 
+  /* ---------- Night mode ---------- */
+  const THEME_KEY = 'dentalawad-theme';
+  function currentTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  }
+  function applyTheme(theme, persist) {
+    const dark = theme === 'dark';
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    const meta = $('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? '#071C1A' : '#0B2B2A');
+    const btn = $('#themeToggle');
+    if (btn) {
+      btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+      const label = dark
+        ? (IS_EN ? 'Switch to day mode' : 'التبديل إلى الوضع النهاري')
+        : (IS_EN ? 'Switch to night mode' : 'تفعيل الوضع الليلي');
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+    }
+    if (persist) {
+      try { localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light'); } catch (e) { /* ignore */ }
+    }
+  }
+  function initTheme() {
+    applyTheme(currentTheme(), false);
+    const btn = $('#themeToggle');
+    if (btn) {
+      btn.addEventListener('click', () => {
+        applyTheme(currentTheme() === 'dark' ? 'light' : 'dark', true);
+      });
+    }
+    const mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+    if (mq) {
+      const onChange = (e) => {
+        let saved = null;
+        try { saved = localStorage.getItem(THEME_KEY); } catch (err) { /* ignore */ }
+        if (!saved) applyTheme(e.matches ? 'dark' : 'light', false);
+      };
+      if (mq.addEventListener) mq.addEventListener('change', onChange);
+      else if (mq.addListener) mq.addListener(onChange);
+    }
+  }
+
   /* ---------- App-like pressed state for touch controls ---------- */
   function initTouchFeedback() {
     if (!window.PointerEvent) return;
@@ -994,5 +1037,6 @@
   /* ---------- Init ---------- */
   updateStepUI();
   updateOnScroll();
+  initTheme();
   initTouchFeedback();
 })();

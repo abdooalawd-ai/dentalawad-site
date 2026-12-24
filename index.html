@@ -47,7 +47,17 @@
   <link rel="preload" href="assets/fonts/plex-arabic-700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/plex-latin-700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" as="image" href="assets/images/hero-exam-640.webp" imagesrcset="assets/images/hero-exam-480.webp 480w, assets/images/hero-exam-640.webp 640w, assets/images/hero-exam-782.webp 782w" imagesizes="(max-width: 900px) 86vw, 38vw" fetchpriority="high">
-  <link rel="stylesheet" href="css/styles.css?v=20261225a">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('dentalawad-theme');
+        var theme = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="css/styles.css?v=20261225b">
 
   <!-- Structured data: Dentist + WebSite + WebPage + FAQ -->
   <script type="application/ld+json">
@@ -315,6 +325,21 @@
     <symbol id="i-whatsapp" viewBox="0 0 24 24" fill="currentColor" stroke="none">
       <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/>
     </symbol>
+    <symbol id="i-facebook" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+      <path d="M13.5 22v-8h2.7l.4-3.1h-3.1V8.9c0-.9.25-1.5 1.55-1.5h1.65V4.6c-.29-.04-1.27-.12-2.41-.12-2.38 0-4.02 1.45-4.02 4.12v2.3H7.5V14h2.77v8h3.23Z"/>
+    </symbol>
+    <symbol id="i-instagram" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5"/>
+      <circle cx="12" cy="12" r="4"/>
+      <circle cx="17.4" cy="6.6" r="1" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20.2 14.2A8.2 8.2 0 0 1 9.8 3.8 8.4 8.4 0 1 0 20.2 14.2Z"/>
+    </symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="4"/>
+      <path d="M12 2.5v2.2M12 19.3v2.2M4.5 4.5l1.6 1.6M17.9 17.9l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.5 19.5l1.6-1.6M17.9 6.1l1.6-1.6"/>
+    </symbol>
     <symbol id="i-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12 21s7-5.8 7-11.3A7 7 0 0 0 5 9.7C5 15.2 12 21 12 21Z"/>
       <circle cx="12" cy="9.8" r="2.6"/>
@@ -422,6 +447,10 @@
             <strong dir="ltr">+963 932 480 595</strong>
           </span>
         </a>
+        <button type="button" class="theme-toggle" id="themeToggle" aria-label="تفعيل الوضع الليلي" title="الوضع الليلي" aria-pressed="false">
+          <svg class="icon icon-moon" aria-hidden="true"><use href="#i-moon"/></svg>
+          <svg class="icon icon-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+        </button>
         <a class="lang-switch" href="en/index.html" hreflang="en" lang="en" aria-label="Switch to English">
           <svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>
           <span>English</span>
@@ -1190,6 +1219,10 @@
             </svg>
           </a>
           <p class="footer__blurb">عيادة أسنان في دمشق بإشراف الدكتور عبدالله عبد الحكيم العوض، أخصائي في طب الأسنان وجراحتها. زراعة، تجميل، علاج جذور، تركيبات، وأسنان أطفال.</p>
+          <div class="footer__social" aria-label="حسابات التواصل الاجتماعي">
+            <a class="footer__social-link" href="https://www.facebook.com/dentalawad" target="_blank" rel="noopener" aria-label="فيسبوك"><svg class="icon" aria-hidden="true"><use href="#i-facebook"/></svg></a>
+            <a class="footer__social-link" href="https://www.instagram.com/dentalawad" target="_blank" rel="noopener" aria-label="إنستغرام"><svg class="icon" aria-hidden="true"><use href="#i-instagram"/></svg></a>
+          </div>
           <a href="#booking" class="btn btn--primary footer__cta">
             <svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>
             احجز موعدك أونلاين
@@ -1306,6 +1339,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="js/main.js?v=20261225a" defer></script>
+  <script src="js/main.js?v=20261225b" defer></script>
 </body>
 </html>
