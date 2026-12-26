@@ -57,7 +57,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="css/styles.css?v=20261227a">
+  <link rel="stylesheet" href="css/styles.css?v=20261227b">
 
   <!-- Structured data: Dentist + WebSite + WebPage + FAQ -->
   <script type="application/ld+json">
@@ -205,7 +205,7 @@
             "name": "كيف أحجز موعد عند الدكتور عبدالله العوض؟",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "من خلال نموذج الحجز في هذه الصفحة: اختر الخدمة، ثم التاريخ والفترة، واكتب اسمك ورقم هاتفك. بعد الإرسال تفتح لك رسالة واتساب جاهزة ترسلها للعيادة، أو اتصل مباشرة على +963 932 480 595. الموعد يصبح مؤكداً بعد رد العيادة."
+              "text": "من خلال نموذج الحجز في هذه الصفحة: اختر الخدمة، ثم التاريخ والفترة، واكتب اسمك ورقم هاتفك. يُرسل طلبك مباشرة إلى إدارة العيادة، أو اتصل مباشرة على +963 932 480 595. الموعد يصبح مؤكداً بعد رد العيادة."
             }
           },
           {
@@ -245,7 +245,7 @@
             "name": "ماذا أفعل عند ألم الأسنان الشديد؟",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "اتصل بنا أو راسلنا على واتساب في أقرب وقت لحجز موعد. لا تأخذ مضاداً حيوياً أو مسكناً بدون استشارة طبيب، خاصة إذا كانت لديك حساسية أو مرض مزمن."
+              "text": "اتصل بنا في أقرب وقت لحجز موعد. لا تأخذ مضاداً حيوياً أو مسكناً بدون استشارة طبيب، خاصة إذا كانت لديك حساسية أو مرض مزمن."
             }
           }
         ]
@@ -793,7 +793,7 @@
           <li class="step" data-reveal>
             <span class="step__num" aria-hidden="true">1</span>
             <h3>احجز الموعد</h3>
-            <p>اختر الخدمة والتاريخ والفترة المناسبة، وسنؤكد معك الموعد عبر واتساب.</p>
+            <p>اختر الخدمة والتاريخ والفترة المناسبة، وسنؤكد معك الموعد بعد مراجعة طلبك.</p>
           </li>
           <li class="step" data-reveal>
             <span class="step__num" aria-hidden="true">2</span>
@@ -824,19 +824,19 @@
           </span>
           <h2 class="section-title booking__title" id="bookingTitle">احجز موعدك <span>أونلاين</span></h2>
           <p class="booking__lead">
-            اختر الخدمة والتاريخ والفترة المناسبة، وسنؤكد معك الموعد عبر واتساب.
+            اختر الخدمة والتاريخ والفترة المناسبة، وسنؤكد معك الموعد بعد مراجعة طلبك.
           </p>
 
           <ul class="booking__perks">
-            <li><span aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>تفتح لك رسالة واتساب جاهزة بتفاصيل طلبك</li>
-            <li><span aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>نرد عليك لتأكيد الموعد النهائي</li>
+            <li><span aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>يُرسل طلبك مباشرة إلى إدارة العيادة</li>
+            <li><span aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>نتواصل معك لتأكيد الموعد النهائي</li>
             <li><span aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>بياناتك تُستخدم فقط لترتيب الموعد</li>
           </ul>
 
 
           <p class="booking__note">
             <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>
-            <span>الحجز أونلاين متاح 24 ساعة. المواعيد يومياً من الساعة 10:00 صباحاً حتى 8:00 مساءً. الموعد لا يصبح مؤكداً إلا بعد رد العيادة عليك عبر واتساب أو الهاتف.</span>
+            <span>الحجز أونلاين متاح 24 ساعة. المواعيد يومياً من الساعة 10:00 صباحاً حتى 8:00 مساءً. الموعد لا يصبح مؤكداً إلا بعد تأكيد العيادة لك عبر الهاتف أو واتساب.</span>
           </p>
         </div>
 
@@ -1027,7 +1027,7 @@
                 <label class="checkbox">
                   <input type="checkbox" id="bookingConsent" name="consent" aria-describedby="err-consent">
                   <span class="checkbox__box" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
-                  <span>أوافق على إرسال بياناتي عبر واتساب لتأكيد الموعد.</span>
+                  <span>أوافق على إرسال بياناتي للعيادة لتأكيد الموعد.</span>
                 </label>
                 <button type="button" class="text-link" data-open-privacy>سياسة الخصوصية</button>
                 <p class="field__error" id="err-consent" data-error-for="consent" role="alert" hidden></p>
@@ -1039,10 +1039,11 @@
                   السابق
                 </button>
                 <button type="submit" class="btn btn--primary btn--submit">
-                  <svg class="icon" aria-hidden="true"><use href="#i-whatsapp"/></svg>
-                  إرسال طلب الحجز عبر واتساب
+                  <svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>
+                  <span class="btn__label">إرسال طلب الحجز</span>
                 </button>
               </div>
+              <p class="form-error booking-submit-error" id="bookingSubmitError" role="alert" hidden></p>
               <p class="form-secure">
                 <svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>
                 بياناتك لا تُشارك مع أي طرف آخر.
@@ -1053,15 +1054,15 @@
           <!-- Success view -->
           <div class="booking-success" id="bookingSuccess" hidden>
             <div class="booking-success__icon" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></div>
-            <h3>طلبك جاهز للإرسال</h3>
-            <p class="booking-success__lead">افتح واتساب واضغط إرسال للرسالة الجاهزة، ونحن نرد عليك لتأكيد الموعد.</p>
+            <h3>تم إرسال طلب الحجز</h3>
+            <p class="booking-success__lead">وصل طلبك إلى إدارة العيادة، وسنتواصل معك لتأكيد الموعد النهائي.</p>
 
             <dl class="success-summary" id="successSummary" aria-label="ملخص طلب الحجز"></dl>
 
             <div class="booking-success__actions">
-              <a href="#" class="btn btn--primary btn--block" id="waFallback" target="_blank" rel="noopener">
-                <svg class="icon" aria-hidden="true"><use href="#i-whatsapp"/></svg>
-                إرسال الطلب عبر واتساب
+              <a href="tel:+963932480595" class="btn btn--primary btn--block">
+                <svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg>
+                اتصل بالعيادة
               </a>
               <button type="button" class="btn btn--outline btn--block" id="copyBooking">
                 <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
@@ -1069,7 +1070,7 @@
               </button>
             </div>
 
-            <p class="booking-success__note">إذا لم يفتح واتساب تلقائياً، اضغط على الزر أعلاه.</p>
+            <p class="booking-success__note">الموعد لا يصبح مؤكداً إلا بعد رد العيادة عليك.</p>
             <button type="button" class="link-btn" id="newBooking">حجز موعد آخر</button>
           </div>
         </div>
@@ -1092,7 +1093,7 @@
               <span class="faq-item__icon" aria-hidden="true"><svg class="icon"><use href="#i-plus"/></svg></span>
             </summary>
             <div class="faq-item__answer">
-              <p>من خلال نموذج الحجز في هذه الصفحة: اختر الخدمة، ثم التاريخ والفترة، واكتب اسمك ورقم هاتفك. بعد الإرسال تفتح لك رسالة واتساب جاهزة ترسلها للعيادة، أو اتصل مباشرة على <a href="tel:+963932480595" dir="ltr">+963 932 480 595</a>. الموعد يصبح مؤكداً بعد رد العيادة.</p>
+              <p>من خلال نموذج الحجز في هذه الصفحة: اختر الخدمة، ثم التاريخ والفترة، واكتب اسمك ورقم هاتفك. يُرسل طلبك مباشرة إلى إدارة العيادة، أو اتصل مباشرة على <a href="tel:+963932480595" dir="ltr">+963 932 480 595</a>. الموعد يصبح مؤكداً بعد رد العيادة.</p>
             </div>
           </details>
 
@@ -1142,7 +1143,7 @@
               <span class="faq-item__icon" aria-hidden="true"><svg class="icon"><use href="#i-plus"/></svg></span>
             </summary>
             <div class="faq-item__answer">
-              <p>اتصل بنا أو راسلنا على واتساب في أقرب وقت لحجز موعد. لا تأخذ مضاداً حيوياً أو مسكناً بدون استشارة طبيب، خاصة إذا كانت لديك حساسية أو مرض مزمن.</p>
+              <p>اتصل بنا في أقرب وقت لحجز موعد. لا تأخذ مضاداً حيوياً أو مسكناً بدون استشارة طبيب، خاصة إذا كانت لديك حساسية أو مرض مزمن.</p>
             </div>
           </details>
         </div>
@@ -1267,7 +1268,7 @@
             <li>
               <span class="footer__contact-icon" aria-hidden="true"><svg class="icon"><use href="#i-whatsapp"/></svg></span>
               <div>
-                <a href="https://wa.me/963932480595?text=%D9%85%D8%B1%D8%AD%D8%A8%D8%A7%D9%8B%D8%8C%20%D8%A3%D8%B1%D8%BA%D8%A8%20%D8%A8%D8%AD%D8%AC%D8%B2%20%D9%85%D9%88%D8%B9%D8%AF." class="footer__contact-main" target="_blank" rel="noopener">راسلنا عبر واتساب</a>
+                <a href="https://wa.me/963932480595?text=%D9%85%D8%B1%D8%AD%D8%A8%D8%A7%D9%8B%D8%8C%20%D9%84%D8%AF%D9%8A%20%D8%A7%D8%B3%D8%AA%D9%81%D8%B3%D8%A7%D8%B1%20%D8%B9%D9%86%20%D8%A7%D9%84%D8%B9%D9%84%D8%A7%D8%AC." class="footer__contact-main" target="_blank" rel="noopener">راسلنا عبر واتساب</a>
                 <span>للاستفسار وتأكيد المواعيد</span>
               </div>
             </li>
@@ -1315,7 +1316,7 @@
       <svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg>
       اتصال
     </a>
-    <a href="https://wa.me/963932480595?text=%D9%85%D8%B1%D8%AD%D8%A8%D8%A7%D9%8B%D8%8C%20%D8%A3%D8%B1%D8%BA%D8%A8%20%D8%A8%D8%AD%D8%AC%D8%B2%20%D9%85%D9%88%D8%B9%D8%AF." class="mobile-bar__btn" target="_blank" rel="noopener">
+    <a href="https://wa.me/963932480595?text=%D9%85%D8%B1%D8%AD%D8%A8%D8%A7%D9%8B%D8%8C%20%D9%84%D8%AF%D9%8A%20%D8%A7%D8%B3%D8%AA%D9%81%D8%B3%D8%A7%D8%B1%20%D8%B9%D9%86%20%D8%A7%D9%84%D8%B9%D9%84%D8%A7%D8%AC." class="mobile-bar__btn" target="_blank" rel="noopener">
       <svg class="icon" aria-hidden="true"><use href="#i-whatsapp"/></svg>
       واتساب
     </a>
@@ -1331,7 +1332,7 @@
     </div>
     <div class="modal__body">
       <p>نحترم خصوصيتك. البيانات التي تدخلها في نموذج الحجز (الاسم، رقم الهاتف، الخدمة المطلوبة، التاريخ والفترة المفضلة، والملاحظات) تُستخدم فقط لتنسيق موعدك والتواصل معك بشأنه.</p>
-      <p>عند إرسال الطلب يتم تجهيز رسالة عبر واتساب تحتوي على بياناتك، وتُرسل من تطبيقك إلى رقم العيادة. لا نشارك بياناتك مع أي جهة أخرى لأغراض تسويقية.</p>
+      <p>عند إرسال الطلب تُرسل بياناتك إلى إدارة العيادة عبر نظام الحجز وإشعار Telegram الخاص بالطبيب لتنسيق موعدك. لا نشارك بياناتك مع أي جهة أخرى لأغراض تسويقية.</p>
       <p>قد يحتفظ متصفحك بنسخة محلية من طلب الحجز لتسهيل المتابعة، ويمكنك حذفها بمسح بيانات المتصفح في أي وقت.</p>
       <p>لأي استفسار بخصوص بياناتك، تواصل معنا على <a href="tel:+963932480595" dir="ltr">+963 932 480 595</a>.</p>
     </div>
@@ -1339,6 +1340,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="js/main.js?v=20261225b" defer></script>
+  <script src="js/main.js?v=20261227b" defer></script>
 </body>
 </html>

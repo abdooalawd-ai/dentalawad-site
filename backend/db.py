@@ -175,6 +175,12 @@ CREATE TABLE IF NOT EXISTS login_attempts (
     attempted_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_login_attempts_ip ON login_attempts(ip, attempted_at);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
 """
 
 APPOINTMENT_STATUSES = ("pending", "confirmed", "completed", "cancelled")
@@ -327,6 +333,28 @@ def create_appointment(
     if commit:
         conn.commit()
     return int(cur.lastrowid)
+
+
+def get_setting(key: str, default: str = "") -> str:
+    conn = connect()
+    try:
+        row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
+        return str(row["value"]) if row else default
+    finally:
+        conn.close()
+
+
+def set_setting(key: str, value: str) -> None:
+    conn = connect()
+    try:
+        conn.execute(
+            """INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)
+               ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at""",
+            (key, str(value), now_utc()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def delete_expired_login_attempts(conn: sqlite3.Connection) -> None:

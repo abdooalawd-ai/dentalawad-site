@@ -98,6 +98,13 @@ WA_API_VERSION = (os.environ.get("WHATSAPP_API_VERSION") or "v23.0").strip()
 WA_GRAPH_BASE = (os.environ.get("WHATSAPP_GRAPH_BASE") or "https://graph.facebook.com").rstrip("/")
 WA_TIMEOUT_SECONDS = 10
 
+# Telegram bot (sends new website booking requests to the clinic admin)
+TG_BOT_TOKEN = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+TG_ADMIN_CHAT_ID = (os.environ.get("TELEGRAM_ADMIN_CHAT_ID") or "").strip()
+TG_BOT_USERNAME = (os.environ.get("TELEGRAM_BOT_USERNAME") or "Dentalawad_bot").strip().lstrip("@")
+TG_API_BASE = (os.environ.get("TELEGRAM_API_BASE") or "https://api.telegram.org").rstrip("/")
+TG_TIMEOUT_SECONDS = 8
+
 db.init_db()
 db.seed_admin()
 
@@ -859,6 +866,144 @@ def dashboard():
 
 
 # ---------------------------------------------------------------------------
+# Telegram bot: notify the clinic admin about new website bookings
+# ---------------------------------------------------------------------------
+def tg_configured() -> bool:
+    return bool(TG_BOT_TOKEN)
+
+
+def _tg_api(method: str, payload: dict[str, Any] | None = None) -> tuple[bool, Any, str]:
+    """Call a Telegram Bot API method. Never logs the bot token."""
+    if not TG_BOT_TOKEN:
+        return False, None, "not configured"
+    url = f"{TG_API_BASE}/bot{TG_BOT_TOKEN}/{method}"
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload or {}, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=TG_TIMEOUT_SECONDS) as resp:
+            raw = resp.read(1024 * 1024)
+            body = json.loads(raw.decode("utf-8", errors="replace")) if raw else {}
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = exc.read(500).decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        print(f"Telegram {method} failed: HTTP {exc.code}: {detail[:200]}", flush=True)
+        return False, None, f"HTTP {exc.code}"
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        print(f"Telegram {method} failed: {type(exc).__name__}", flush=True)
+        return False, None, type(exc).__name__
+    if not isinstance(body, dict) or not body.get("ok"):
+        desc = clean(body.get("description") if isinstance(body, dict) else "", 200)
+        print(f"Telegram {method} rejected: {desc}", flush=True)
+        return False, body, desc or "rejected"
+    return True, body.get("result"), ""
+
+
+def _tg_admin_chat_id(*, refresh: bool = False) -> str:
+    """Return the admin chat id from env or DB, discovering it from bot updates once."""
+    if TG_ADMIN_CHAT_ID:
+        return TG_ADMIN_CHAT_ID
+    if not TG_BOT_TOKEN:
+        return ""
+    stored = db.get_setting("telegram_admin_chat_id", "")
+    if stored and not refresh:
+        return stored
+    ok, updates, _err = _tg_api("getUpdates", {"timeout": 0, "limit": 100, "allowed_updates": ["message", "edited_message", "my_chat_member"]})
+    if not ok or not isinstance(updates, list):
+        return stored
+    chat_id = ""
+    chat_name = ""
+    for upd in updates:
+        if not isinstance(upd, dict):
+            continue
+        msg = upd.get("message") or upd.get("edited_message") or upd.get("my_chat_member") or {}
+        if not isinstance(msg, dict):
+            continue
+        chat = msg.get("chat") if isinstance(msg.get("chat"), dict) else {}
+        if chat.get("id"):
+            chat_id = str(chat["id"])
+            chat_name = clean(chat.get("first_name") or chat.get("title") or "", 80)
+    if not chat_id:
+        return stored
+    if chat_id != stored:
+        db.set_setting("telegram_admin_chat_id", chat_id)
+        if stored:
+            # Re-link silently if the admin switched to another chat/account.
+            print(f"Telegram admin chat updated: {chat_id}", flush=True)
+        else:
+            greet = "✅ تم ربط هذا الحساب لاستقبال طلبات الحجز الجديدة من موقع عيادة الدكتور عبدالله العوض."
+            if chat_name:
+                greet = f"مرحباً {chat_name} 👋\n{greet}"
+            _tg_api("sendMessage", {"chat_id": chat_id, "text": greet, "disable_web_page_preview": True})
+            print(f"Telegram admin chat linked: {chat_id}", flush=True)
+    return chat_id
+
+
+def _tg_notify_booking(*, ref: str, name: str, phone: str, service: str, date_value: str,
+                       time_value: str, notes: str, lang: str) -> bool:
+    if not tg_configured():
+        print("Telegram booking notification skipped: TELEGRAM_BOT_TOKEN is not set.", flush=True)
+        return False
+    chat_id = _tg_admin_chat_id()
+    if not chat_id:
+        print("Telegram booking notification skipped: no admin chat linked yet (send /start to the bot).", flush=True)
+        return False
+    if lang == "en":
+        lines = [
+            "🦷 New appointment request — Dr. Abdullah Al-Awad Clinic",
+            "",
+            f"👤 Name: {name}",
+            f"📞 Phone: {phone}",
+            f"🦷 Service: {service}",
+            f"📅 Date: {date_value}",
+            f"🕐 Preferred time: {time_value}",
+        ]
+        if notes:
+            lines.append(f"📝 Notes: {notes}")
+        if ref:
+            lines.append(f"🔖 Ref: {ref}")
+        button_text = "Open admin panel"
+    else:
+        lines = [
+            "🦷 طلب حجز موعد جديد — عيادة الدكتور عبدالله العوض",
+            "",
+            f"👤 الاسم: {name}",
+            f"📞 الهاتف: {phone}",
+            f"🦷 الخدمة: {service}",
+            f"📅 التاريخ: {date_value}",
+            f"🕐 الوقت المفضل: {time_value}",
+        ]
+        if notes:
+            lines.append(f"📝 ملاحظات: {notes}")
+        if ref:
+            lines.append(f"🔖 رقم الطلب: {ref}")
+        button_text = "فتح لوحة الإدارة"
+    payload: dict[str, Any] = {
+        "chat_id": chat_id,
+        "text": "\n".join(lines)[:4000],
+        "disable_web_page_preview": True,
+    }
+    admin_url = base_url() + "/admin"
+    if admin_url.startswith("https://"):
+        payload["reply_markup"] = {"inline_keyboard": [[{"text": button_text, "url": admin_url}]]}
+    ok, _result, _err = _tg_api("sendMessage", payload)
+    if not ok:
+        fresh = _tg_admin_chat_id(refresh=True)
+        if fresh and fresh != chat_id:
+            payload["chat_id"] = fresh
+            ok, _result, _err = _tg_api("sendMessage", payload)
+    if not ok:
+        print("Telegram booking notification failed.", flush=True)
+    return ok
+
+
+# ---------------------------------------------------------------------------
 # Public website booking endpoint (from the static site form)
 # ---------------------------------------------------------------------------
 @app.post("/api/bookings")
@@ -899,9 +1044,13 @@ def public_booking():
             )
         except sqlite3.IntegrityError:
             return jsonify({"ok": True, "duplicate": True}), 200
-        return jsonify({"ok": True}), 201
     finally:
         conn.close()
+    notified = _tg_notify_booking(
+        ref=ref, name=name, phone=phone, service=service, date_value=date_value,
+        time_value=time_value, notes=notes, lang="en" if clean(data.get("lang"), 5).lower() == "en" else "ar",
+    )
+    return jsonify({"ok": True, "notified": notified}), 201
 
 
 # ---------------------------------------------------------------------------
@@ -1187,6 +1336,19 @@ def whatsapp_webhook_receive():
         return Response("Bad request", status=400, mimetype="text/plain")
     processed = _handle_whatsapp_webhook(data)
     return jsonify({"ok": True, "processed": processed})
+
+
+@app.get("/api/admin/telegram/status")
+@admin_required
+def admin_telegram_status():
+    configured = tg_configured()
+    chat_id = _tg_admin_chat_id() if configured else ""
+    return jsonify({
+        "configured": configured,
+        "linked": bool(chat_id),
+        "bot_username": TG_BOT_USERNAME,
+        "bot_link": f"https://t.me/{TG_BOT_USERNAME}",
+    })
 
 
 @app.get("/api/admin/whatsapp/messages")

@@ -1536,6 +1536,9 @@ legend { padding: 0; }
 .form-actions .btn--block { flex: 1; }
 .form-actions .btn--outline { flex: none; padding-inline: 18px; }
 .btn--submit { flex: 1; min-width: 0; padding-inline: 16px; white-space: normal; line-height: 1.5; }
+.btn.is-loading,
+.btn:disabled { opacity: 0.72; cursor: wait; transform: none; box-shadow: none; pointer-events: none; }
+.booking-submit-error { margin-top: 14px; }
 .form-secure {
   display: flex;
   align-items: center;

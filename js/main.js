@@ -12,9 +12,9 @@
     name: 'عيادة الدكتور عبدالله العوض',
     phoneDisplay: '+963 932 480 595',
     phoneTel: '+963932480595',
-    whatsapp: '963932480595', // بصيغة دولية بدون + أو أصفار
+    whatsapp: '963932480595', // بصيغة دولية بدون + أو أصفار (للاستفسارات فقط)
     // اختياري: رابط Webhook لاستقبال نسخة من الطلبات (Google Apps Script / Formspree / Make...)
-    // اتركه فارغاً إذا كنت تعتمد على واتساب فقط.
+    // اتركه فارغاً إذا كنت تعتمد على نظام الحجز وإشعارات Telegram.
     webhookUrl: '',
     bookingWindowDays: 60,
     storageKey: 'dr_alawad_bookings_v1',
@@ -37,10 +37,10 @@
           slot: 'Please choose a preferred time.',
           name: 'Please enter your full name.',
           phone: 'Enter a valid phone number with its country code.',
-          consent: 'Please agree to send your details via WhatsApp.',
+          consent: 'Please agree to send your details to the clinic.',
+          submit: "Couldn't send your request. Please try again or call us on \u2066+963 932 480 595\u2069.",
         },
-        waHello: "Hello Dr. Abdullah Al-Awad's clinic 👋",
-        waIntro: "I'd like to book an appointment:",
+        sendingLabel: 'Sending…',
         plainTitle: "Appointment request — Dr. Abdullah Al-Awad's Clinic",
         labels: {
           ref: 'Request ID',
@@ -70,10 +70,10 @@
           slot: 'اختر الفترة المناسبة.',
           name: 'اكتب اسمك الكامل.',
           phone: 'اكتب رقم هاتف صحيح مع رمز الدولة.',
-          consent: 'الموافقة مطلوبة لإرسال الطلب عبر واتساب.',
+          consent: 'الموافقة مطلوبة لإرسال طلب الحجز.',
+          submit: 'تعذر إرسال طلب الحجز. يرجى المحاولة مرة أخرى أو الاتصال بنا على \u2066+963 932 480 595\u2069.',
         },
-        waHello: 'مرحباً عيادة الدكتور عبدالله العوض 👋',
-        waIntro: 'أرغب بحجز موعد وأرجو تأكيده:',
+        sendingLabel: 'جارٍ الإرسال…',
         plainTitle: 'طلب حجز موعد — عيادة الدكتور عبدالله العوض',
         labels: {
           ref: 'رقم الطلب',
@@ -312,9 +312,12 @@
   if (!form || !bookingCard || !successPanel) return;
 
   const successSummary = $('#successSummary');
-  const waFallback = $('#waFallback');
   const copyBtn = $('#copyBooking');
   const newBookingBtn = $('#newBooking');
+  const submitBtn = $('.btn--submit', form);
+  const submitLabel = submitBtn ? $('.btn__label', submitBtn) : null;
+  const submitDefaultLabel = submitLabel ? submitLabel.textContent : '';
+  const submitError = $('#bookingSubmitError');
   const dateInput = $('#bookingDate');
   const datePreview = $('#datePreview');
   const nameInput = $('#bookingName');
@@ -326,7 +329,7 @@
   const copyBtnDefaultHTML = copyBtn ? copyBtn.innerHTML : '';
   const copyResetTimers = { current: 0 };
 
-  const state = { step: 1, lastBooking: null };
+  const state = { step: 1, lastBooking: null, sending: false };
 
   /* ---------- Dates ---------- */
   const pad2 = (value) => String(value).padStart(2, '0');
@@ -634,24 +637,7 @@
     if (consentInput.checked) clearError('consent');
   });
 
-  /* ---------- Message builders ---------- */
-  function buildWhatsAppMessage(booking) {
-    const L = I18N.labels;
-    const lines = [
-      I18N.waHello,
-      I18N.waIntro,
-      '',
-      `👤 ${L.name}: ${booking.name}`,
-      `📞 ${L.phone}: ${booking.phoneIntl}`,
-      `🦷 ${L.service}: ${booking.serviceLabel}`,
-      `📅 ${L.date}: ${booking.dateLabel}`,
-      `🕐 ${L.slot}: ${booking.slotPeriod} (\u2066${booking.slotTime}\u2069)`,
-    ];
-    if (booking.notes) lines.push(`📝 ${L.notes}: ${booking.notes}`);
-    lines.push('', `🔖 ${L.ref}: ${booking.id}`);
-    return lines.join('\n');
-  }
-
+  /* ---------- Copy details ---------- */
   function buildPlainText(booking) {
     const L = I18N.labels;
     const lines = [
@@ -705,8 +691,30 @@
       row.append(dt, dd);
       successSummary.append(row);
     });
+  }
 
-    waFallback.href = booking.waUrl;
+  function showSubmitError(message) {
+    if (!submitError) {
+      showToast(message);
+      return;
+    }
+    submitError.textContent = message;
+    submitError.hidden = false;
+  }
+
+  function hideSubmitError() {
+    if (!submitError) return;
+    submitError.hidden = true;
+    submitError.textContent = '';
+  }
+
+  function setSubmitBusy(busy) {
+    state.sending = busy;
+    if (submitBtn) {
+      submitBtn.disabled = busy;
+      submitBtn.classList.toggle('is-loading', busy);
+    }
+    if (submitLabel) submitLabel.textContent = busy ? I18N.sendingLabel : submitDefaultLabel;
   }
 
   function persistBooking(booking) {
@@ -714,34 +722,10 @@
       const key = CLINIC.storageKey;
       const previous = JSON.parse(window.localStorage.getItem(key) || '[]');
       const list = Array.isArray(previous) ? previous : [];
-      const { message, waUrl, ...record } = booking;
-      list.unshift(record);
+      list.unshift(booking);
       window.localStorage.setItem(key, JSON.stringify(list.slice(0, 20)));
     } catch (error) {
-      /* التخزين المحلي غير متاح — الحجز عبر واتساب يعمل بشكل طبيعي */
-    }
-
-    // إرسال طلب الحجز إلى لوحة إدارة العيادة (يظهر في قسم المواعيد)
-    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
-      try {
-        window.fetch('/api/bookings', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          keepalive: true,
-          body: JSON.stringify({
-            ref: booking.id,
-            name: booking.name,
-            phone: booking.phoneIntl,
-            service: booking.serviceLabel,
-            date: booking.date,
-            time: `${booking.slotPeriod} — ${booking.slotTime}`,
-            notes: booking.notes,
-            lang: IS_EN ? 'en' : 'ar',
-          }),
-        }).catch(() => {});
-      } catch (error) {
-        /* الموقع الثابت بدون خادم: يبقى الحجز عبر واتساب يعمل */
-      }
+      /* التخزين المحلي غير متاح */
     }
 
     if (CLINIC.webhookUrl) {
@@ -758,7 +742,9 @@
     }
   }
 
-  function submitBooking() {
+  async function submitBooking() {
+    if (state.sending) return;
+
     const service = getSelectedService();
     const slot = getSelectedSlot();
     const date = parseISODate(dateInput.value);
@@ -788,11 +774,49 @@
       createdAt: new Date().toISOString(),
     };
 
-    const message = buildWhatsAppMessage(booking);
-    booking.message = message;
-    booking.waUrl = `https://wa.me/${CLINIC.whatsapp}?text=${encodeURIComponent(message)}`;
-    state.lastBooking = booking;
+    hideSubmitError();
+    setSubmitBusy(true);
 
+    // إرسال طلب الحجز إلى خادم العيادة (يُسجَّل في لوحة الإدارة ويُشعِر الطبيب عبر Telegram)
+    let ok = false;
+    let errorMessage = I18N.errors.submit;
+    const canSend = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+    if (canSend) {
+      try {
+        const response = await window.fetch('/api/bookings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ref: booking.id,
+            name: booking.name,
+            phone: booking.phoneIntl,
+            service: booking.serviceLabel,
+            date: booking.date,
+            time: `${booking.slotPeriod} — ${booking.slotTime}`,
+            notes: booking.notes,
+            lang: IS_EN ? 'en' : 'ar',
+          }),
+        });
+        if (response.ok) {
+          ok = true;
+        } else {
+          try {
+            const data = await response.json();
+            if (!IS_EN && data && data.error) errorMessage = data.error;
+          } catch (error) { /* ignore non-JSON error body */ }
+        }
+      } catch (error) {
+        /* فشل الشبكة — تظهر رسالة الخطأ المحلية */
+      }
+    }
+
+    setSubmitBusy(false);
+    if (!ok) {
+      showSubmitError(errorMessage);
+      return;
+    }
+
+    state.lastBooking = booking;
     persistBooking(booking);
     renderSuccess(booking);
 
@@ -800,9 +824,6 @@
     successPanel.hidden = false;
 
     bookingCard.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
-
-    // فتح واتساب مباشرة ضمن نفس تفاعل المستخدم
-    window.open(booking.waUrl, '_blank', 'noopener');
   }
 
   form.addEventListener('submit', (event) => {
@@ -928,6 +949,8 @@
     datePreview.textContent = '';
     window.clearTimeout(copyResetTimers.current);
     if (copyBtn) copyBtn.innerHTML = copyBtnDefaultHTML;
+    hideSubmitError();
+    setSubmitBusy(false);
 
     state.lastBooking = null;
     state.step = 1;

@@ -57,7 +57,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="../css/styles.css?v=20261227a">
+  <link rel="stylesheet" href="../css/styles.css?v=20261227b">
 
   <!-- Structured data: Dentist + WebSite + WebPage + FAQ (English) -->
   <script type="application/ld+json">
@@ -205,7 +205,7 @@
             "name": "How do I book an appointment with Dr. Abdullah Al-Awad?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Use the booking form on this page: choose a service, pick a date and a preferred time, then enter your name and phone number. After you submit, a ready-made WhatsApp message opens for you to send to the clinic, or you can call +963 932 480 595 directly. Your appointment is confirmed once the clinic replies."
+              "text": "Use the booking form on this page: choose a service, pick a date and a preferred time, then enter your name and phone number. Your request is sent directly to the clinic admin, or you can call +963 932 480 595 directly. Your appointment is confirmed once the clinic replies."
             }
           },
           {
@@ -245,7 +245,7 @@
             "name": "What should I do about severe toothache?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Call us or message us on WhatsApp as soon as possible to book an appointment. Don't take antibiotics or painkillers without asking a doctor first, especially if you have allergies or a chronic condition."
+              "text": "Call us as soon as possible to book an appointment. Don't take antibiotics or painkillers without asking a doctor first, especially if you have allergies or a chronic condition."
             }
           }
         ]
@@ -793,7 +793,7 @@
           <li class="step" data-reveal>
             <span class="step__num" aria-hidden="true">1</span>
             <h3>Book Your Appointment</h3>
-            <p>Choose a service, date, and time that suit you, and we'll confirm your appointment on WhatsApp.</p>
+            <p>Choose a service, date, and time that suit you, and we'll confirm your appointment after reviewing your request.</p>
           </li>
           <li class="step" data-reveal>
             <span class="step__num" aria-hidden="true">2</span>
@@ -824,19 +824,19 @@
           </span>
           <h2 class="section-title booking__title" id="bookingTitle">Book Your <span>Appointment Online</span></h2>
           <p class="booking__lead">
-            Choose a service, date, and time that suit you, and we'll confirm your appointment on WhatsApp.
+            Choose a service, date, and time that suit you, and we'll confirm your appointment after reviewing your request.
           </p>
 
           <ul class="booking__perks">
-            <li><span aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>A ready-made WhatsApp message opens with your request details</li>
-            <li><span aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>We reply to confirm the final appointment time</li>
+            <li><span aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>Your request is sent directly to the clinic admin</li>
+            <li><span aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>We contact you to confirm the final appointment time</li>
             <li><span aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>Your details are only used to arrange your appointment</li>
           </ul>
 
 
           <p class="booking__note">
             <svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg>
-            <span>Online booking is available 24/7. Appointments are daily from 10:00 AM to 8:00 PM. Your appointment is only confirmed once the clinic replies by WhatsApp or phone.</span>
+            <span>Online booking is available 24/7. Appointments are daily from 10:00 AM to 8:00 PM. Your appointment is only confirmed once the clinic confirms it by phone or WhatsApp.</span>
           </p>
         </div>
 
@@ -1027,7 +1027,7 @@
                 <label class="checkbox">
                   <input type="checkbox" id="bookingConsent" name="consent" aria-describedby="err-consent">
                   <span class="checkbox__box" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
-                  <span>I agree to my details being sent via WhatsApp to confirm the appointment.</span>
+                  <span>I agree to my details being sent to the clinic to confirm the appointment.</span>
                 </label>
                 <button type="button" class="text-link" data-open-privacy>Privacy Policy</button>
                 <p class="field__error" id="err-consent" data-error-for="consent" role="alert" hidden></p>
@@ -1039,10 +1039,11 @@
                   Previous
                 </button>
                 <button type="submit" class="btn btn--primary btn--submit">
-                  <svg class="icon" aria-hidden="true"><use href="#i-whatsapp"/></svg>
-                  Send Request via WhatsApp
+                  <svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>
+                  <span class="btn__label">Send Booking Request</span>
                 </button>
               </div>
+              <p class="form-error booking-submit-error" id="bookingSubmitError" role="alert" hidden></p>
               <p class="form-secure">
                 <svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>
                 Your details are not shared with anyone else.
@@ -1053,15 +1054,15 @@
           <!-- Success view -->
           <div class="booking-success" id="bookingSuccess" hidden>
             <div class="booking-success__icon" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></div>
-            <h3>Your request is ready to send</h3>
-            <p class="booking-success__lead">Open WhatsApp and press send on the ready-made message. We'll reply to confirm your appointment.</p>
+            <h3>Booking request sent</h3>
+            <p class="booking-success__lead">Your request has reached the clinic admin. We'll contact you to confirm the final appointment time.</p>
 
             <dl class="success-summary" id="successSummary" aria-label="Booking request summary"></dl>
 
             <div class="booking-success__actions">
-              <a href="#" class="btn btn--primary btn--block" id="waFallback" target="_blank" rel="noopener">
-                <svg class="icon" aria-hidden="true"><use href="#i-whatsapp"/></svg>
-                Send Request via WhatsApp
+              <a href="tel:+963932480595" class="btn btn--primary btn--block">
+                <svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg>
+                Call the clinic
               </a>
               <button type="button" class="btn btn--outline btn--block" id="copyBooking">
                 <svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>
@@ -1069,7 +1070,7 @@
               </button>
             </div>
 
-            <p class="booking-success__note">If WhatsApp doesn't open automatically, tap the button above.</p>
+            <p class="booking-success__note">Your appointment is only confirmed once the clinic replies.</p>
             <button type="button" class="link-btn" id="newBooking">Book another appointment</button>
           </div>
         </div>
@@ -1092,7 +1093,7 @@
               <span class="faq-item__icon" aria-hidden="true"><svg class="icon"><use href="#i-plus"/></svg></span>
             </summary>
             <div class="faq-item__answer">
-              <p>Use the booking form on this page: choose a service, pick a date and a preferred time, then enter your name and phone number. After you submit, a ready-made WhatsApp message opens for you to send to the clinic, or you can call <a href="tel:+963932480595" dir="ltr">+963 932 480 595</a> directly. Your appointment is confirmed once the clinic replies.</p>
+              <p>Use the booking form on this page: choose a service, pick a date and a preferred time, then enter your name and phone number. Your request is sent directly to the clinic admin, or you can call <a href="tel:+963932480595" dir="ltr">+963 932 480 595</a> directly. Your appointment is confirmed once the clinic replies.</p>
             </div>
           </details>
 
@@ -1142,7 +1143,7 @@
               <span class="faq-item__icon" aria-hidden="true"><svg class="icon"><use href="#i-plus"/></svg></span>
             </summary>
             <div class="faq-item__answer">
-              <p>Call us or message us on WhatsApp as soon as possible to book an appointment. Don't take antibiotics or painkillers without asking a doctor first, especially if you have allergies or a chronic condition.</p>
+              <p>Call us as soon as possible to book an appointment. Don't take antibiotics or painkillers without asking a doctor first, especially if you have allergies or a chronic condition.</p>
             </div>
           </details>
         </div>
@@ -1267,7 +1268,7 @@
             <li>
               <span class="footer__contact-icon" aria-hidden="true"><svg class="icon"><use href="#i-whatsapp"/></svg></span>
               <div>
-                <a href="https://wa.me/963932480595?text=Hello%2C%20I%20would%20like%20to%20book%20an%20appointment." class="footer__contact-main" target="_blank" rel="noopener">Message us on WhatsApp</a>
+                <a href="https://wa.me/963932480595?text=Hello%2C%20I%20have%20a%20question%20about%20dental%20treatment." class="footer__contact-main" target="_blank" rel="noopener">Message us on WhatsApp</a>
                 <span>Questions and appointment confirmations</span>
               </div>
             </li>
@@ -1315,7 +1316,7 @@
       <svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg>
       Call
     </a>
-    <a href="https://wa.me/963932480595?text=Hello%2C%20I%20would%20like%20to%20book%20an%20appointment." class="mobile-bar__btn" target="_blank" rel="noopener">
+    <a href="https://wa.me/963932480595?text=Hello%2C%20I%20have%20a%20question%20about%20dental%20treatment." class="mobile-bar__btn" target="_blank" rel="noopener">
       <svg class="icon" aria-hidden="true"><use href="#i-whatsapp"/></svg>
       WhatsApp
     </a>
@@ -1331,7 +1332,7 @@
     </div>
     <div class="modal__body">
       <p>We respect your privacy. The details you enter in the booking form (name, phone number, requested service, date and preferred time, and notes) are used only to arrange your appointment and contact you about it.</p>
-      <p>When you submit the form, a WhatsApp message containing your details is prepared and sent from your own app to the clinic's number. We do not share your details with anyone else for marketing purposes.</p>
+      <p>When you submit the form, your details are sent to the clinic admin through the website booking system and a Telegram notification to the doctor so we can arrange your appointment. We do not share your details with anyone else for marketing purposes.</p>
       <p>Your browser may keep a local copy of the booking request to make follow-up easier. You can delete it at any time by clearing your browser data.</p>
       <p>If you have any questions about your data, contact us on <a href="tel:+963932480595" dir="ltr">+963 932 480 595</a>.</p>
     </div>
@@ -1339,6 +1340,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="../js/main.js?v=20261225b" defer></script>
+  <script src="../js/main.js?v=20261227b" defer></script>
 </body>
 </html>

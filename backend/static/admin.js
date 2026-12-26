@@ -597,7 +597,30 @@
       emptyText: 'ستظهر هنا المواعيد القادمة بانتظار التأكيد أو المؤكدة.',
     });
     renderRecentPatients($('#recentPatients'), data.recent_patients || []);
+    await loadTelegramPanel().catch(() => {});
     await loadWhatsAppPanel().catch(() => {});
+  }
+
+  async function loadTelegramPanel() {
+    const data = await api('/api/admin/telegram/status');
+    const badge = $('#tgStatusBadge');
+    const hint = $('#tgStatusHint');
+    if (!badge || !hint) return;
+    const bot = '@' + (data.bot_username || 'Dentalawad_bot');
+    const link = data.bot_link || 'https://t.me/Dentalawad_bot';
+    if (data.configured && data.linked) {
+      badge.className = 'badge badge--shared';
+      badge.textContent = 'مفعّل';
+      hint.innerHTML = `تُرسل طلبات الحجز الجديدة من الموقع تلقائياً إلى حساب Telegram المرتبط بالبوت <a href="${esc(link)}" target="_blank" rel="noopener" dir="ltr">${esc(bot)}</a>.`;
+    } else if (data.configured) {
+      badge.className = 'badge badge--unshared';
+      badge.textContent = 'بانتظار الربط';
+      hint.innerHTML = `أرسل كلمة <b>/start</b> إلى البوت <a href="${esc(link)}" target="_blank" rel="noopener" dir="ltr">${esc(bot)}</a> من حسابك في Telegram ثم حدّث الصفحة لربط حسابك واستقبال إشعارات الحجوزات.`;
+    } else {
+      badge.className = 'badge badge--unshared';
+      badge.textContent = 'غير مفعّل';
+      hint.textContent = `لتفعيل إشعارات الحجوزات عبر Telegram أضف متغير البيئة TELEGRAM_BOT_TOKEN في Coolify (واختيارياً TELEGRAM_ADMIN_CHAT_ID) ثم أعد النشر.`;
+    }
   }
 
   async function loadWhatsAppPanel() {
