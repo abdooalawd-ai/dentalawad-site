@@ -392,6 +392,7 @@
     initViewportHeight();
     fillCaseTemplateOptions();
     registerServiceWorker();
+    updateIosInstallBanner();
     $('#loginUsername').value = '';
     await checkSession();
   }
@@ -678,11 +679,23 @@
     if (state.csrf && !$('#appView').hidden) scheduleAlertPoll();
   }
 
+  function ltrIso(value) {
+    const text = String(value || '').trim();
+    return text ? `\u2066${text}\u2069` : '';
+  }
+
+  function formatSlotTime(value) {
+    const text = String(value || '').trim();
+    const parts = text.split(' — ');
+    if (parts.length === 2) return `${parts[0].trim()} (${ltrIso(parts[1])})`;
+    return ltrIso(text);
+  }
+
   function showLocalBookingNotification(booking) {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     const title = `🦷 حجز موعد جديد — ${booking.patient_name}`;
     const options = {
-      body: `${booking.service} — ${booking.date}\n${booking.time || ''}\n${booking.phone || ''}`.trim(),
+      body: `${booking.service} — ${ltrIso(booking.date)}\n${formatSlotTime(booking.time)}\n${ltrIso(booking.phone)}`.trim(),
       icon: '/admin-assets/icon-192.png',
       badge: '/admin-assets/icon-192.png',
       lang: 'ar', dir: 'rtl',
@@ -705,6 +718,12 @@
 
   function isStandaloneApp() {
     return window.navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+  }
+
+  function updateIosInstallBanner() {
+    const banner = $('#iosInstallBanner');
+    if (!banner) return;
+    banner.hidden = !(isIosDevice() && !isStandaloneApp());
   }
 
   function pushSupportedHere() {

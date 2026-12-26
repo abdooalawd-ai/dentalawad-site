@@ -15,8 +15,8 @@
   <link rel="icon" href="/admin-assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" type="image/png" sizes="192x192" href="/admin-assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/admin-assets/apple-touch-icon.png">
-  <link rel="preload" as="image" href="/admin-assets/logo.png?v=20261227a">
-  <link rel="stylesheet" href="/admin-assets/admin.css?v=20261227a">
+  <link rel="preload" as="image" href="/admin-assets/logo.png?v=20261227b">
+  <link rel="stylesheet" href="/admin-assets/admin.css?v=20261227b">
 </head>
 <body>
 
@@ -24,7 +24,7 @@
   <div id="splashScreen" role="status" aria-live="polite" aria-label="جارٍ تحميل لوحة الإدارة">
     <div class="splash-inner">
       <div class="splash-logo-wrap">
-        <img class="splash-logo" src="/admin-assets/logo.png?v=20261227a" alt="عيادة الدكتور عبدالله العوض" width="2610" height="656" fetchpriority="high">
+        <img class="splash-logo" src="/admin-assets/logo.png?v=20261227b" alt="عيادة الدكتور عبدالله العوض" width="2610" height="656" fetchpriority="high">
       </div>
       <div class="splash-loader" aria-hidden="true"></div>
       <p class="splash-title">لوحة إدارة العيادة</p>
@@ -135,6 +135,11 @@
       </aside>
 
       <main class="app-main">
+        <div class="ios-install-banner" id="iosInstallBanner" hidden>
+          <strong>لتفعيل إشعارات الحجوزات على iPhone:</strong>
+          <span>افتح لوحة الإدارة في Safari ← زر المشاركة ← «إضافة إلى الشاشة الرئيسية»، ثم افتح التطبيق من الأيقونة الجديدة على الشاشة الرئيسية وسجّل الدخول واضغط «تفعيل الإشعارات على هذا الجهاز».</span>
+        </div>
+
         <!-- DASHBOARD -->
         <section class="view" id="view-dashboard" data-view="dashboard">
           <div class="view-head">
@@ -694,6 +699,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="/admin-assets/admin.js?v=20261227a" defer></script>
+  <script src="/admin-assets/admin.js?v=20261227b" defer></script>
 </body>
 </html>

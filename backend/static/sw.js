@@ -1,12 +1,12 @@
 /* Clinic admin service worker — caches the app shell so the installed PWA opens quickly/offline,
    and shows Web Push notifications for new bookings. */
-const CACHE_NAME = 'clinic-admin-shell-v6';
+const CACHE_NAME = 'clinic-admin-shell-v7';
 const SHELL_URLS = [
   '/admin',
   '/admin/manifest.webmanifest',
-  '/admin-assets/admin.css?v=20261227a',
-  '/admin-assets/admin.js?v=20261227a',
-  '/admin-assets/logo.png?v=20261227a',
+  '/admin-assets/admin.css?v=20261227b',
+  '/admin-assets/admin.js?v=20261227b',
+  '/admin-assets/logo.png?v=20261227b',
   '/admin-assets/logo.png',
   '/admin-assets/favicon.svg',
   '/admin-assets/icon-192.png',

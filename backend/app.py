@@ -124,6 +124,21 @@ def clean(value: Any, max_len: int = 500) -> str:
     return text[:max_len]
 
 
+def ltr_isolate(value: Any) -> str:
+    """Wrap a value (phone, date, time) in a Unicode LTR isolate so it renders correctly inside RTL text."""
+    text = str(value or "").strip()
+    return f"\u2066{text}\u2069" if text else ""
+
+
+def format_slot_display(time_value: str) -> str:
+    """'صباحاً — 10:00 – 12:00' -> 'صباحاً (⁦10:00 – 12:00⁩)' so the numeric range never flips in RTL."""
+    text = str(time_value or "").strip()
+    if " — " in text:
+        period, time_part = text.split(" — ", 1)
+        return f"{period.strip()} ({ltr_isolate(time_part)})"
+    return ltr_isolate(text)
+
+
 def is_valid_date(value: str) -> bool:
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value or ""):
         return False
@@ -960,35 +975,36 @@ def _tg_notify_booking(*, ref: str, name: str, phone: str, service: str, date_va
     if not chat_id:
         print("Telegram booking notification skipped: no admin chat linked yet (send /start to the bot).", flush=True)
         return False
+    time_display = format_slot_display(time_value)
     if lang == "en":
         lines = [
             "🦷 New appointment request — Dr. Abdullah Al-Awad Clinic",
             "",
             f"👤 Name: {name}",
-            f"📞 Phone: {phone}",
+            f"📞 Phone: {ltr_isolate(phone)}",
             f"🦷 Service: {service}",
-            f"📅 Date: {date_value}",
-            f"🕐 Preferred time: {time_value}",
+            f"📅 Date: {ltr_isolate(date_value)}",
+            f"🕐 Preferred time: {time_display}",
         ]
         if notes:
             lines.append(f"📝 Notes: {notes}")
         if ref:
-            lines.append(f"🔖 Ref: {ref}")
+            lines.append(f"🔖 Ref: {ltr_isolate(ref)}")
         button_text = "Open admin panel"
     else:
         lines = [
             "🦷 طلب حجز موعد جديد — عيادة الدكتور عبدالله العوض",
             "",
             f"👤 الاسم: {name}",
-            f"📞 الهاتف: {phone}",
+            f"📞 الهاتف: {ltr_isolate(phone)}",
             f"🦷 الخدمة: {service}",
-            f"📅 التاريخ: {date_value}",
-            f"🕐 الوقت المفضل: {time_value}",
+            f"📅 التاريخ: {ltr_isolate(date_value)}",
+            f"🕐 الوقت المفضل: {time_display}",
         ]
         if notes:
             lines.append(f"📝 ملاحظات: {notes}")
         if ref:
-            lines.append(f"🔖 رقم الطلب: {ref}")
+            lines.append(f"🔖 رقم الطلب: {ltr_isolate(ref)}")
         button_text = "فتح لوحة الإدارة"
     payload: dict[str, Any] = {
         "chat_id": chat_id,
@@ -1106,16 +1122,14 @@ def _push_send_all(payload: dict[str, Any]) -> int:
 
 def _push_notify_booking(*, booking_id: int, ref: str, name: str, phone: str, service: str,
                          date_value: str, time_value: str, notes: str, lang: str) -> int:
+    time_display = format_slot_display(time_value)
     if lang == "en":
         title = "🦷 New appointment request"
-        body = f"{name} — {service}\n{date_value} · {time_value}"
-        if phone:
-            body += f"\n{phone}"
     else:
         title = "🦷 حجز موعد جديد — عيادة الدكتور عبدالله العوض"
-        body = f"{name} — {service}\n{date_value} · {time_value}"
-        if phone:
-            body += f"\n{phone}"
+    body = f"{name} — {service}\n{ltr_isolate(date_value)} · {time_display}"
+    if phone:
+        body += f"\n{ltr_isolate(phone)}"
     if notes:
         body += f"\n📝 {notes[:120]}"
     return _push_send_all({
