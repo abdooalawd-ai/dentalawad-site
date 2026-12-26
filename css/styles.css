@@ -375,7 +375,7 @@ legend { padding: 0; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 16px;
   height: 82px;
   transition: height 0.3s var(--ease);
 }
@@ -392,14 +392,15 @@ legend { padding: 0; }
 }
 .brand--footer .brand-logo { height: 62px; }
 
-.nav__menu { display: flex; align-items: center; gap: 2px; }
+.nav__menu { display: flex; align-items: center; gap: 2px; flex: none; }
 .nav__link {
   position: relative;
-  padding: 9px 13px;
+  padding: 9px 12px;
   border-radius: 999px;
   font-size: 0.94rem;
   font-weight: 500;
   color: #29423F;
+  white-space: nowrap;
   transition: color 0.2s, background-color 0.2s;
 }
 .nav__link::after {
@@ -419,7 +420,7 @@ legend { padding: 0; }
 .nav__link.is-active::after { transform: translateX(-50%) scaleX(1); }
 .nav__link.is-active { color: var(--teal-700); font-weight: 600; }
 
-.nav__actions { display: flex; align-items: center; gap: 14px; flex: none; }
+.nav__actions { display: flex; align-items: center; gap: 12px; flex: none; }
 .nav__phone { display: inline-flex; align-items: center; gap: 9px; }
 .nav__phone-icon {
   width: 38px;
@@ -2096,12 +2097,16 @@ a.footer__contact-main:hover { color: var(--gold-400); }
 /* ==========================================================================
    Responsive
    ========================================================================== */
-@media (max-width: 1239px) {
+@media (max-width: 1279px) {
   .nav__phone { display: none; }
+}
+
+@media (max-width: 1239px) {
   .footer__grid { grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1.2fr); }
 }
 
-@media (max-width: 1040px) {
+/* Below this width the desktop links cannot fit on one line with the brand and actions */
+@media (max-width: 1079px) {
   .nav__menu { display: none; }
   .nav-toggle { display: inline-flex; }
   .mobile-nav {
@@ -2109,6 +2114,9 @@ a.footer__contact-main:hover { color: var(--gold-400); }
     grid-template-rows: 0fr;
   }
   .mobile-nav.is-open { grid-template-rows: 1fr; }
+}
+
+@media (max-width: 1040px) {
   .trust__list { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 8px 6px; }
   .trust__item { padding: 16px 18px; }
   .trust__item:nth-child(3) { border-inline-start: 0; }
