@@ -86,6 +86,9 @@ a{color:inherit;text-decoration:none}
 .icon-btn .icon{width:17px;height:17px}
 .icon-btn:hover{border-color:var(--teal);color:var(--teal-700);background:var(--mint-50)}
 .icon-btn--danger:hover{border-color:var(--danger-line);color:var(--danger);background:var(--danger-bg)}
+.icon-btn{position:relative}
+.alert-dot{position:absolute;top:-5px;inset-inline-end:-5px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#B4492F;color:#fff;font-size:.66rem;font-weight:700;line-height:18px;text-align:center;box-shadow:0 0 0 2px #fff}
+.alert-dot[hidden]{display:none}
 
 .app-layout{max-width:1240px;margin:0 auto;padding:22px 20px 40px;display:grid;grid-template-columns:220px minmax(0,1fr);gap:22px;align-items:start}
 .sidenav{position:sticky;top:84px;display:flex;flex-direction:column;gap:4px;padding:12px;border-radius:22px;background:#fff;border:1px solid var(--line);box-shadow:var(--shadow-sm)}
@@ -131,6 +134,9 @@ a{color:inherit;text-decoration:none}
 .page-btn[disabled]{opacity:.45;cursor:not-allowed}
 .page-ellipsis{padding:0 3px;color:var(--muted);font-size:.8rem}
 .panel-note{margin:-4px 0 11px;font-size:.78rem;line-height:1.8;color:var(--muted);overflow-wrap:anywhere}
+.panel-note--small{font-size:.74rem;opacity:.92;margin-top:8px}
+.push-actions{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 6px}
+.push-actions .btn[hidden]{display:none}
 .wa-msg{display:flex;align-items:flex-start;gap:9px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:#fff}
 .wa-msg + .wa-msg{margin-top:6px}
 .wa-dir{flex:none;padding:2px 9px;border-radius:999px;font-size:.67rem;font-weight:600;line-height:1.7;white-space:nowrap}

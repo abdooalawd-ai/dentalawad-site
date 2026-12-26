@@ -181,6 +181,16 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh TEXT NOT NULL DEFAULT '',
+    auth TEXT NOT NULL DEFAULT '',
+    user_agent TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 APPOINTMENT_STATUSES = ("pending", "confirmed", "completed", "cancelled")
@@ -350,6 +360,18 @@ def set_setting(key: str, value: str) -> None:
         conn.execute(
             """INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)
                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at""",
+            (key, str(value), now_utc()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def set_setting_if_absent(key: str, value: str) -> None:
+    conn = connect()
+    try:
+        conn.execute(
+            "INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)",
             (key, str(value), now_utc()),
         )
         conn.commit()

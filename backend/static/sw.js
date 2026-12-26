@@ -1,11 +1,12 @@
-/* Clinic admin service worker — caches the app shell so the installed PWA opens quickly/offline. */
-const CACHE_NAME = 'clinic-admin-shell-v5';
+/* Clinic admin service worker — caches the app shell so the installed PWA opens quickly/offline,
+   and shows Web Push notifications for new bookings. */
+const CACHE_NAME = 'clinic-admin-shell-v6';
 const SHELL_URLS = [
   '/admin',
   '/admin/manifest.webmanifest',
-  '/admin-assets/admin.css?v=20261224e',
-  '/admin-assets/admin.js?v=20261224e',
-  '/admin-assets/logo.png?v=20261224e',
+  '/admin-assets/admin.css?v=20261227a',
+  '/admin-assets/admin.js?v=20261227a',
+  '/admin-assets/logo.png?v=20261227a',
   '/admin-assets/logo.png',
   '/admin-assets/favicon.svg',
   '/admin-assets/icon-192.png',
@@ -79,4 +80,44 @@ self.addEventListener('fetch', (event) => {
     );
   }
   // API requests, PDFs, images and anything else always go to the network.
+});
+
+/* ---------- Web Push: new booking notifications (admin PWA / iPhone) ---------- */
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (error) {
+    data = { body: event.data ? event.data.text() : '' };
+  }
+  const title = data.title || '🦷 حجز موعد جديد';
+  const options = {
+    body: data.body || '',
+    icon: '/admin-assets/icon-192.png',
+    badge: '/admin-assets/icon-192.png',
+    lang: data.lang || 'ar',
+    dir: data.lang === 'en' ? 'ltr' : 'rtl',
+    tag: data.tag || 'clinic-booking',
+    renotify: true,
+    data: { url: data.url || '/admin', bookingId: data.bookingId || null },
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/admin';
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of windows) {
+      if (client.url && client.url.includes('/admin')) {
+        try { await client.focus(); } catch (error) { /* ignore */ }
+        if (client.url !== targetUrl && 'navigate' in client) {
+          try { await client.navigate(targetUrl); } catch (error) { /* ignore */ }
+        }
+        return;
+      }
+    }
+    if (self.clients.openWindow) await self.clients.openWindow(targetUrl);
+  })());
 });

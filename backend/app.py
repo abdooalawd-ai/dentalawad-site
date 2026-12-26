@@ -1,6 +1,7 @@
 """Clinic admin backend: auth, patients, appointments, reports + PDF sharing."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import io
@@ -104,6 +105,11 @@ TG_ADMIN_CHAT_ID = (os.environ.get("TELEGRAM_ADMIN_CHAT_ID") or "").strip()
 TG_BOT_USERNAME = (os.environ.get("TELEGRAM_BOT_USERNAME") or "Dentalawad_bot").strip().lstrip("@")
 TG_API_BASE = (os.environ.get("TELEGRAM_API_BASE") or "https://api.telegram.org").rstrip("/")
 TG_TIMEOUT_SECONDS = 8
+
+# Web Push (notifications for the installed admin PWA on iPhone/Android/desktop)
+PUSH_SUBJECT = (os.environ.get("VAPID_SUBJECT") or "mailto:info@dentalawad.com").strip()
+PUSH_TIMEOUT_SECONDS = 6
+PUSH_TTL_SECONDS = 86400
 
 db.init_db()
 db.seed_admin()
@@ -1004,6 +1010,125 @@ def _tg_notify_booking(*, ref: str, name: str, phone: str, service: str, date_va
 
 
 # ---------------------------------------------------------------------------
+# Web Push notifications (for the installed admin PWA / iPhone home-screen app)
+# ---------------------------------------------------------------------------
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
+
+
+def _vapid_keys() -> tuple[str, bytes]:
+    """Return (applicationServerKey base64url, private PEM). Keys are generated once and stored in DB."""
+    raw = db.get_setting("vapid_keys", "")
+    if not raw:
+        try:
+            from cryptography.hazmat.primitives import serialization
+            from py_vapid import Vapid02
+        except Exception as exc:
+            print(f"Web push is unavailable: {type(exc).__name__}", flush=True)
+            return "", b""
+        vapid = Vapid02()
+        vapid.generate_keys()
+        pem = vapid.private_pem()
+        public_raw = vapid.public_key.public_bytes(
+            serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+        )
+        payload = json.dumps({"public": _b64url(public_raw), "private": pem.decode("utf-8")})
+        db.set_setting_if_absent("vapid_keys", payload)
+        raw = db.get_setting("vapid_keys", "")
+    try:
+        data = json.loads(raw)
+        return str(data.get("public") or ""), str(data.get("private") or "").encode("utf-8")
+    except (ValueError, TypeError, AttributeError):
+        return "", b""
+
+
+def _push_remove_subscription(endpoint: str) -> None:
+    conn = db.connect()
+    try:
+        conn.execute("DELETE FROM push_subscriptions WHERE endpoint = ?", (endpoint,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _push_send_all(payload: dict[str, Any]) -> int:
+    """Send a Web Push message to every subscribed admin device. Returns number sent."""
+    conn = db.connect()
+    try:
+        rows = conn.execute("SELECT endpoint, p256dh, auth FROM push_subscriptions").fetchall()
+    finally:
+        conn.close()
+    if not rows:
+        return 0
+    try:
+        from py_vapid import Vapid02
+        from pywebpush import WebPushException, webpush
+    except Exception as exc:
+        print(f"Web push dependency missing: {type(exc).__name__}", flush=True)
+        return 0
+    public_key, private_pem = _vapid_keys()
+    if not public_key or not private_pem:
+        return 0
+    try:
+        vapid = Vapid02.from_pem(private_pem)
+    except Exception as exc:
+        print(f"Web push VAPID init failed: {type(exc).__name__}", flush=True)
+        return 0
+    body = json.dumps(payload, ensure_ascii=False)
+    sent = 0
+    for row in rows:
+        endpoint = str(row["endpoint"])
+        subscription = {
+            "endpoint": endpoint,
+            "keys": {"p256dh": str(row["p256dh"]), "auth": str(row["auth"])},
+        }
+        try:
+            webpush(
+                subscription_info=subscription,
+                data=body,
+                vapid_private_key=vapid,
+                vapid_claims={"sub": PUSH_SUBJECT},
+                ttl=PUSH_TTL_SECONDS,
+                timeout=PUSH_TIMEOUT_SECONDS,
+                headers={"Urgency": "high"},
+            )
+            sent += 1
+        except WebPushException as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if status in (404, 410):
+                _push_remove_subscription(endpoint)
+            else:
+                print(f"Web push failed: {status or type(exc).__name__}", flush=True)
+        except Exception as exc:
+            print(f"Web push error: {type(exc).__name__}", flush=True)
+    return sent
+
+
+def _push_notify_booking(*, booking_id: int, ref: str, name: str, phone: str, service: str,
+                         date_value: str, time_value: str, notes: str, lang: str) -> int:
+    if lang == "en":
+        title = "🦷 New appointment request"
+        body = f"{name} — {service}\n{date_value} · {time_value}"
+        if phone:
+            body += f"\n{phone}"
+    else:
+        title = "🦷 حجز موعد جديد — عيادة الدكتور عبدالله العوض"
+        body = f"{name} — {service}\n{date_value} · {time_value}"
+        if phone:
+            body += f"\n{phone}"
+    if notes:
+        body += f"\n📝 {notes[:120]}"
+    return _push_send_all({
+        "title": title,
+        "body": body[:500],
+        "url": "/admin",
+        "tag": f"booking-{booking_id}" if booking_id else f"booking-{ref or 'new'}",
+        "bookingId": booking_id,
+        "lang": lang,
+    })
+
+
+# ---------------------------------------------------------------------------
 # Public website booking endpoint (from the static site form)
 # ---------------------------------------------------------------------------
 @app.post("/api/bookings")
@@ -1038,7 +1163,7 @@ def public_booking():
                 return jsonify({"ok": True, "duplicate": True}), 200
         pid = db.find_or_create_patient(conn, name, phone)
         try:
-            db.create_appointment(
+            appointment_id = db.create_appointment(
                 conn, patient_id=pid, patient_name=name, phone=phone, service=service, date=date_value,
                 time=time_value, notes=notes, status="pending", source="website", source_ref=ref or None,
             )
@@ -1046,11 +1171,16 @@ def public_booking():
             return jsonify({"ok": True, "duplicate": True}), 200
     finally:
         conn.close()
+    lang = "en" if clean(data.get("lang"), 5).lower() == "en" else "ar"
     notified = _tg_notify_booking(
         ref=ref, name=name, phone=phone, service=service, date_value=date_value,
-        time_value=time_value, notes=notes, lang="en" if clean(data.get("lang"), 5).lower() == "en" else "ar",
+        time_value=time_value, notes=notes, lang=lang,
     )
-    return jsonify({"ok": True, "notified": notified}), 201
+    pushed = _push_notify_booking(
+        booking_id=appointment_id, ref=ref, name=name, phone=phone, service=service,
+        date_value=date_value, time_value=time_value, notes=notes, lang=lang,
+    )
+    return jsonify({"ok": True, "notified": notified, "pushed": pushed}), 201
 
 
 # ---------------------------------------------------------------------------
@@ -1349,6 +1479,102 @@ def admin_telegram_status():
         "bot_username": TG_BOT_USERNAME,
         "bot_link": f"https://t.me/{TG_BOT_USERNAME}",
     })
+
+
+@app.get("/api/admin/notifications")
+@admin_required
+def admin_notifications():
+    """Polling endpoint for in-app alerts about new website bookings."""
+    raw_after = request.args.get("after")
+    conn = db.connect()
+    try:
+        latest = int(conn.execute("SELECT COALESCE(MAX(id), 0) AS m FROM appointments").fetchone()["m"] or 0)
+        bookings: list[dict[str, Any]] = []
+        if raw_after is not None:
+            try:
+                after = max(0, int(raw_after))
+            except (TypeError, ValueError):
+                after = 0
+            bookings = db.rows_to_list(conn.execute(
+                """SELECT id, patient_id, patient_name, phone, service, date, time, notes, status, created_at
+                   FROM appointments
+                   WHERE source = 'website' AND id > ? ORDER BY id ASC LIMIT 20""",
+                (after,),
+            ).fetchall())
+        pending_website = conn.execute(
+            "SELECT COUNT(*) AS c FROM appointments WHERE source = 'website' AND status = 'pending'"
+        ).fetchone()["c"]
+    finally:
+        conn.close()
+    return jsonify({"latest_id": latest, "bookings": bookings, "pending_website": int(pending_website or 0)})
+
+
+@app.get("/api/admin/push/key")
+@admin_required
+def admin_push_key():
+    public_key, _private_pem = _vapid_keys()
+    conn = db.connect()
+    try:
+        count = conn.execute("SELECT COUNT(*) AS c FROM push_subscriptions").fetchone()["c"]
+    finally:
+        conn.close()
+    return jsonify({"public_key": public_key, "subscriptions": int(count or 0)})
+
+
+@app.post("/api/admin/push/subscribe")
+@admin_required
+def admin_push_subscribe():
+    data = json_body()
+    endpoint = clean(data.get("endpoint"), 1000)
+    keys = data.get("keys") if isinstance(data.get("keys"), dict) else {}
+    p256dh = clean(keys.get("p256dh"), 300)
+    auth = clean(keys.get("auth"), 300)
+    allowed_endpoint = (
+        endpoint.startswith("https://")
+        or endpoint.startswith("http://127.0.0.1")
+        or endpoint.startswith("http://localhost")
+    )
+    if not allowed_endpoint or not p256dh or not auth:
+        return api_error("بيانات اشتراك الإشعارات غير صالحة.", 400)
+    now = db.now_utc()
+    user_agent = clean(request.headers.get("User-Agent"), 300)
+    conn = db.connect()
+    try:
+        conn.execute(
+            """INSERT INTO push_subscriptions (endpoint, p256dh, auth, user_agent, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(endpoint) DO UPDATE SET
+                 p256dh = excluded.p256dh, auth = excluded.auth,
+                 user_agent = excluded.user_agent, updated_at = excluded.updated_at""",
+            (endpoint, p256dh, auth, user_agent, now, now),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return jsonify({"ok": True})
+
+
+@app.post("/api/admin/push/unsubscribe")
+@admin_required
+def admin_push_unsubscribe():
+    endpoint = clean(json_body().get("endpoint"), 1000)
+    if endpoint:
+        _push_remove_subscription(endpoint)
+    return jsonify({"ok": True})
+
+
+@app.post("/api/admin/push/test")
+@admin_required
+def admin_push_test():
+    sent = _push_send_all({
+        "title": "🦷 إشعار تجريبي — عيادة الدكتور عبدالله العوض",
+        "body": "الإشعارات تعمل بنجاح. ستصلك إشعارات الحجوزات الجديدة هنا.",
+        "url": "/admin",
+        "tag": "clinic-test",
+    })
+    if not sent:
+        return api_error("لم يتم إرسال الإشعار. تأكد من تفعيل الإشعارات على جهاز واحد على الأقل.", 400)
+    return jsonify({"ok": True, "sent": sent})
 
 
 @app.get("/api/admin/whatsapp/messages")

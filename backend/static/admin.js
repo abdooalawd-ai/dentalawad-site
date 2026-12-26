@@ -329,6 +329,7 @@
 
   function showLogin(message = '') {
     closeAllModals();
+    stopAlertPolling();
     hideSplash();
     $('#appView').hidden = true;
     $('#loginView').hidden = false;
@@ -345,6 +346,7 @@
     $('#appView').hidden = false;
     $('#dashGreeting').textContent = 'أهلاً بك دكتور';
     switchView('dashboard', { focus: false });
+    startAlertCenter();
   }
 
   async function checkSession() {
@@ -503,6 +505,18 @@
     $('#patientSearch').addEventListener('input', () => debounce('patient', () => { state.pages.patients = 1; loadPatients(); }, 320));
     $('#reportSearch').addEventListener('input', () => debounce('report', () => { state.pages.reports = 1; loadReports(); }, 320));
     $('#btnRefreshDashboard').addEventListener('click', () => loadDashboard());
+    $('#btnAlerts').addEventListener('click', () => {
+      alerts.unread = 0;
+      renderAlertsBadge();
+      state.apptFilter = 'pending';
+      state.pages.appointments = 1;
+      $$('#apptFilters .chip').forEach((c) => c.classList.toggle('is-active', c.dataset.apptFilter === 'pending'));
+      switchView('appointments');
+    });
+    $('#pushEnableBtn').addEventListener('click', enablePushNotifications);
+    $('#pushTestBtn').addEventListener('click', sendTestPush);
+    $('#pushDisableBtn').addEventListener('click', disablePushNotifications);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) pollAlerts(); });
 
     $('#apptPatientSelect').addEventListener('change', onApptPatientChange);
     $('#repPatientSelect').addEventListener('change', () => fillReportAppointments($('#repPatientSelect').value, ''));
@@ -598,7 +612,242 @@
     });
     renderRecentPatients($('#recentPatients'), data.recent_patients || []);
     await loadTelegramPanel().catch(() => {});
+    await loadPushPanel().catch(() => {});
     await loadWhatsAppPanel().catch(() => {});
+  }
+
+  /* ------------------------------------------------------------------ alerts + web push */
+  const alerts = { lastId: null, timer: 0, polling: false, unread: 0 };
+  const pushState = { subscribed: false, permission: ('Notification' in window) ? Notification.permission : 'unsupported', publicKey: '' };
+
+  function renderAlertsBadge() {
+    const badge = $('#alertsBadge');
+    if (!badge) return;
+    badge.hidden = alerts.unread <= 0;
+    badge.textContent = alerts.unread > 9 ? '9+' : String(alerts.unread);
+  }
+
+  function stopAlertPolling() {
+    clearTimeout(alerts.timer);
+    alerts.timer = 0;
+    alerts.polling = false;
+    alerts.lastId = null;
+    alerts.unread = 0;
+    renderAlertsBadge();
+  }
+
+  function startAlertCenter() {
+    stopAlertPolling();
+    pollAlerts();
+  }
+
+  function scheduleAlertPoll(ms = 15000) {
+    clearTimeout(alerts.timer);
+    alerts.timer = setTimeout(() => { pollAlerts(); }, ms);
+  }
+
+  async function pollAlerts() {
+    clearTimeout(alerts.timer);
+    alerts.timer = 0;
+    if (!state.csrf || $('#appView').hidden || document.hidden || alerts.polling) return;
+    alerts.polling = true;
+    try {
+      if (alerts.lastId === null) {
+        const base = await api('/api/admin/notifications', { handleAuth: false });
+        alerts.lastId = Number(base.latest_id || 0);
+      } else {
+        const data = await api(`/api/admin/notifications?after=${encodeURIComponent(alerts.lastId)}`, { handleAuth: false });
+        const fresh = Array.isArray(data.bookings) ? data.bookings : [];
+        const latest = Number(data.latest_id || 0);
+        if (fresh.length) {
+          alerts.unread += fresh.length;
+          renderAlertsBadge();
+          const last = fresh[fresh.length - 1];
+          if (fresh.length === 1) toast(`🦷 حجز جديد: ${last.patient_name} — ${last.service}`);
+          else toast(`🦷 ${fresh.length} حجوزات جديدة — آخرها: ${last.patient_name}`);
+          if (!pushState.subscribed) showLocalBookingNotification(last);
+          if (state.view === 'dashboard') await loadDashboard();
+          else if (state.view === 'appointments') await loadAppointments();
+        }
+        if (latest > alerts.lastId) alerts.lastId = latest;
+      }
+    } catch (error) {
+      /* تجاهل أخطاء الشبكة المؤقتة — تُعاد المحاولة تلقائياً */
+    }
+    alerts.polling = false;
+    if (state.csrf && !$('#appView').hidden) scheduleAlertPoll();
+  }
+
+  function showLocalBookingNotification(booking) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const title = `🦷 حجز موعد جديد — ${booking.patient_name}`;
+    const options = {
+      body: `${booking.service} — ${booking.date}\n${booking.time || ''}\n${booking.phone || ''}`.trim(),
+      icon: '/admin-assets/icon-192.png',
+      badge: '/admin-assets/icon-192.png',
+      lang: 'ar', dir: 'rtl',
+      tag: `booking-${booking.id}`,
+      data: { url: '/admin', bookingId: booking.id },
+    };
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+        swReady().then((reg) => reg.showNotification(title, options)).catch(() => {});
+      } else {
+        const n = new Notification(title, options);
+        n.onclick = () => { window.focus(); n.close(); };
+      }
+    } catch (error) { /* ignore */ }
+  }
+
+  function isIosDevice() {
+    return /iphone|ipad|ipod/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  function isStandaloneApp() {
+    return window.navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+  }
+
+  function pushSupportedHere() {
+    return ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window) && (!isIosDevice() || isStandaloneApp());
+  }
+
+  function swReady(timeoutMs = 5000) {
+    if (!('serviceWorker' in navigator)) return Promise.reject(new Error('serviceWorker unavailable'));
+    return Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('serviceWorker timeout')), timeoutMs)),
+    ]);
+  }
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = atob(base64);
+    const output = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i += 1) output[i] = raw.charCodeAt(i);
+    return output;
+  }
+
+  async function loadPushPanel() {
+    const badge = $('#pushStatusBadge');
+    const hint = $('#pushStatusHint');
+    const enableBtn = $('#pushEnableBtn');
+    const testBtn = $('#pushTestBtn');
+    const disableBtn = $('#pushDisableBtn');
+    if (!badge || !hint || !enableBtn || !testBtn || !disableBtn) return;
+    let server = { public_key: '', subscriptions: 0 };
+    try { server = await api('/api/admin/push/key'); } catch (error) { /* ignore */ }
+    pushState.publicKey = server.public_key || '';
+    pushState.permission = ('Notification' in window) ? Notification.permission : 'unsupported';
+    let sub = null;
+    if (pushSupportedHere()) {
+      try {
+        const reg = await swReady();
+        sub = await reg.pushManager.getSubscription();
+      } catch (error) { sub = null; }
+    }
+    pushState.subscribed = Boolean(sub);
+    enableBtn.hidden = true; testBtn.hidden = true; disableBtn.hidden = true;
+    const devices = Number(server.subscriptions || 0);
+    const devicesTxt = devices ? ` الأجهزة المفعّلة: ${devices}.` : '';
+    if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+      badge.className = 'badge badge--unshared'; badge.textContent = 'غير مدعوم';
+      hint.textContent = 'هذا المتصفح لا يدعم الإشعارات. استخدم Safari على iPhone مع «إضافة إلى الشاشة الرئيسية» أو Chrome على Android.';
+      return;
+    }
+    if (isIosDevice() && !isStandaloneApp()) {
+      badge.className = 'badge badge--unshared'; badge.textContent = 'ثبّت التطبيق أولاً';
+      hint.textContent = 'على iPhone: افتح لوحة الإدارة في Safari ← زر المشاركة ← «إضافة إلى الشاشة الرئيسية»، ثم افتح التطبيق من الشاشة الرئيسية واضغط «تفعيل الإشعارات». (يتطلب iOS 16.4 أو أحدث)';
+      return;
+    }
+    if (!pushSupportedHere()) {
+      badge.className = 'badge badge--unshared'; badge.textContent = 'غير مدعوم';
+      hint.textContent = 'متصفحك لا يدعم إشعارات الويب. استخدم التطبيق المثبّت على الشاشة الرئيسية (iPhone) أو Chrome (Android/كمبيوتر).';
+      return;
+    }
+    if (pushState.permission === 'denied') {
+      badge.className = 'badge badge--unshared'; badge.textContent = 'الإشعارات مرفوضة';
+      hint.textContent = 'إشعارات هذا الموقع محظورة في إعدادات المتصفح أو الجهاز. اسمح بها من الإعدادات ثم أعد تحميل الصفحة.';
+      return;
+    }
+    if (pushState.permission === 'granted' && sub) {
+      badge.className = 'badge badge--shared'; badge.textContent = 'مفعّل على هذا الجهاز';
+      hint.textContent = `ستصلك إشعارات الحجوزات الجديدة على هذا الجهاز حتى عندما يكون التطبيق مغلقاً.${devicesTxt}`;
+      testBtn.hidden = false; disableBtn.hidden = false;
+      return;
+    }
+    badge.className = 'badge badge--unshared'; badge.textContent = 'غير مفعّل';
+    hint.textContent = `اضغط «تفعيل الإشعارات» للسماح لهذا الجهاز باستقبال إشعارات الحجوزات الجديدة.${devicesTxt}`;
+    enableBtn.hidden = false;
+  }
+
+  async function enablePushNotifications() {
+    const btn = $('#pushEnableBtn');
+    if (btn) btn.disabled = true;
+    try {
+      if (!('Notification' in window)) throw new Error('هذا المتصفح لا يدعم الإشعارات.');
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') {
+        toast('لم يتم السماح بالإشعارات. يمكنك السماح بها من إعدادات المتصفح.', true);
+        return;
+      }
+      const reg = await swReady();
+      if (!pushState.publicKey) {
+        const data = await api('/api/admin/push/key');
+        pushState.publicKey = data.public_key || '';
+      }
+      if (!pushState.publicKey) throw new Error('مفتاح الإشعارات غير متوفر على الخادم.');
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await Promise.race([
+          reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(pushState.publicKey),
+          }),
+          new Promise((_, reject) => setTimeout(
+            () => reject(new Error('انتهت مهلة تفعيل الإشعارات. تحقق من الاتصال بالإنترنت وحاول مرة أخرى.')),
+            15000,
+          )),
+        ]);
+      }
+      const json = sub.toJSON();
+      await api('/api/admin/push/subscribe', { method: 'POST', body: { endpoint: json.endpoint, keys: json.keys } });
+      toast('تم تفعيل الإشعارات على هذا الجهاز.');
+    } catch (error) {
+      toast((error && error.message) || 'تعذّر تفعيل الإشعارات.', true);
+    } finally {
+      if (btn) btn.disabled = false;
+      await loadPushPanel().catch(() => {});
+    }
+  }
+
+  async function disablePushNotifications() {
+    try {
+      const reg = await swReady();
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        const endpoint = sub.endpoint;
+        try { await api('/api/admin/push/unsubscribe', { method: 'POST', body: { endpoint } }); } catch (error) { /* ignore */ }
+        await sub.unsubscribe();
+      }
+      toast('تم إلغاء تفعيل الإشعارات على هذا الجهاز.');
+    } catch (error) {
+      toast('تعذّر إلغاء التفعيل. حاول مرة أخرى.', true);
+    }
+    await loadPushPanel().catch(() => {});
+  }
+
+  async function sendTestPush() {
+    const btn = $('#pushTestBtn');
+    if (btn) btn.disabled = true;
+    try {
+      const data = await api('/api/admin/push/test', { method: 'POST', body: {} });
+      toast(`تم إرسال إشعار تجريبي إلى ${data.sent || 1} جهاز.`);
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   }
 
   async function loadTelegramPanel() {

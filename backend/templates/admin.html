@@ -15,8 +15,8 @@
   <link rel="icon" href="/admin-assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" type="image/png" sizes="192x192" href="/admin-assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/admin-assets/apple-touch-icon.png">
-  <link rel="preload" as="image" href="/admin-assets/logo.png?v=20261224e">
-  <link rel="stylesheet" href="/admin-assets/admin.css?v=20261224e">
+  <link rel="preload" as="image" href="/admin-assets/logo.png?v=20261227a">
+  <link rel="stylesheet" href="/admin-assets/admin.css?v=20261227a">
 </head>
 <body>
 
@@ -24,7 +24,7 @@
   <div id="splashScreen" role="status" aria-live="polite" aria-label="جارٍ تحميل لوحة الإدارة">
     <div class="splash-inner">
       <div class="splash-logo-wrap">
-        <img class="splash-logo" src="/admin-assets/logo.png?v=20261224e" alt="عيادة الدكتور عبدالله العوض" width="2610" height="656" fetchpriority="high">
+        <img class="splash-logo" src="/admin-assets/logo.png?v=20261227a" alt="عيادة الدكتور عبدالله العوض" width="2610" height="656" fetchpriority="high">
       </div>
       <div class="splash-loader" aria-hidden="true"></div>
       <p class="splash-title">لوحة إدارة العيادة</p>
@@ -37,6 +37,7 @@
   <svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
     <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1v-9.5Z"/></symbol>
     <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17M8 14h.01M12 14h.01M16 14h.01M8 17.2h.01M12 17.2h.01"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6.2 16.5V11a5.8 5.8 0 0 1 11.6 0v5.5l1.6 1.7H4.6l1.6-1.7Z"/><path d="M10 20.2a2.1 2.1 0 0 0 4 0"/></symbol>
     <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 20c.4-3.4 2.8-5.4 6.2-5.4s5.8 2 6.2 5.4M16 5.2a3.2 3.2 0 0 1 0 6M17.6 14.8c2.1.5 3.4 2.2 3.7 5.2"/></symbol>
     <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3.5h7l4 4V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M14 3.5V8h4M9 12.5h6M9 16h6"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
@@ -93,6 +94,10 @@
           <span class="app-brand-label">لوحة إدارة العيادة</span>
         </a>
         <div class="appbar-actions">
+          <button type="button" class="icon-btn" id="btnAlerts" title="الحجوزات الجديدة" aria-label="الحجوزات الجديدة">
+            <svg class="icon"><use href="#i-bell"/></svg><span class="hide-sm">التنبيهات</span>
+            <span class="alert-dot" id="alertsBadge" hidden>0</span>
+          </button>
           <a class="icon-btn" href="/" target="_blank" rel="noopener" title="عرض الموقع" aria-label="عرض الموقع">
             <svg class="icon"><use href="#i-share"/></svg><span class="hide-sm">الموقع</span>
           </a>
@@ -196,6 +201,22 @@
               <span class="badge badge--unshared" id="tgStatusBadge">…</span>
             </div>
             <p class="panel-note" id="tgStatusHint"></p>
+          </div>
+
+          <div class="panel" id="pushPanel">
+            <div class="panel-head">
+              <h2>إشعارات التطبيق — iPhone / المتصفح</h2>
+              <span class="badge badge--unshared" id="pushStatusBadge">…</span>
+            </div>
+            <p class="panel-note" id="pushStatusHint"></p>
+            <div class="push-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="pushEnableBtn" hidden>تفعيل الإشعارات على هذا الجهاز</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="pushTestBtn" hidden>إرسال إشعار تجريبي</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="pushDisableBtn" hidden>إلغاء التفعيل على هذا الجهاز</button>
+            </div>
+            <p class="panel-note panel-note--small" id="pushIosHint">
+              على iPhone: افتح لوحة الإدارة في Safari ← زر المشاركة ← «إضافة إلى الشاشة الرئيسية»، ثم افتح التطبيق من الشاشة الرئيسية واضغط «تفعيل الإشعارات» (يتطلب iOS 16.4 أو أحدث). على Android: افتح لوحة الإدارة في Chrome واضغط «تفعيل الإشعارات».
+            </p>
           </div>
 
           <div class="panel" id="whatsappPanel">
@@ -673,6 +694,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="/admin-assets/admin.js?v=20261224e" defer></script>
+  <script src="/admin-assets/admin.js?v=20261227a" defer></script>
 </body>
 </html>
