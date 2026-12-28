@@ -469,7 +469,7 @@ html[dir="ltr"] .cv-title::after { --line-dir: right; }
   /* Reset the mobile single-column rules: print always keeps the two-column CV layout. */
   .cv-head { flex-direction: row; align-items: center; text-align: start; gap: 8mm; padding-bottom: 5mm; }
   .cv-identity { width: auto; }
-  .cv-photo { width: 30mm; border-width: 3px; }
+  .cv-photo { width: 30mm; border: 3px solid #E3F4EF; box-shadow: none; }
   .cv-name { font-size: 22pt; }
   .cv-role { font-size: 11pt; }
   .cv-role::after { margin-inline: 0; margin-top: 2mm; }
