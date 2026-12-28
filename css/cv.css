@@ -196,7 +196,7 @@ a { color: inherit; text-decoration: none; }
   inset-inline: 0;
   top: 0;
   height: 6px;
-  background: linear-gradient(90deg, var(--teal) 0%, #159889 45%, var(--gold) 100%);
+  background: linear-gradient(90deg, #0C5B53 0%, #0F7C6F 50%, #159889 100%);
 }
 
 /* ---------- Header ---------- */
