@@ -37,4 +37,22 @@
       <image:title>Modern dental clinic in Damascus</image:title>
     </image:image>
   </url>
+  <url>
+    <loc>https://dentalawad.com/cv/</loc>
+    <lastmod>2026-12-28</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://dentalawad.com/cv/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://dentalawad.com/en/cv/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://dentalawad.com/cv/"/>
+  </url>
+  <url>
+    <loc>https://dentalawad.com/en/cv/</loc>
+    <lastmod>2026-12-28</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://dentalawad.com/cv/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://dentalawad.com/en/cv/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://dentalawad.com/cv/"/>
+  </url>
 </urlset>

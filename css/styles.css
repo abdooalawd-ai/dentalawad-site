@@ -1033,6 +1033,7 @@ legend { padding: 0; }
   color: var(--ink);
 }
 .about__sig span:not(.about__sig-mark) { display: block; font-size: 0.8rem; color: var(--muted); }
+.about__cv { margin-top: 20px; }
 
 .about__visual {
   position: relative;

@@ -23,6 +23,7 @@ COPY backend/supervisord.conf /etc/supervisor/conf.d/clinic.conf
 # Only public static files are copied into the Nginx web root (never the backend/source/data).
 COPY index.html /usr/share/nginx/html/index.html
 COPY en /usr/share/nginx/html/en
+COPY cv /usr/share/nginx/html/cv
 COPY assets /usr/share/nginx/html/assets
 COPY css /usr/share/nginx/html/css
 COPY js /usr/share/nginx/html/js
