@@ -349,7 +349,8 @@ legend { padding: 0; }
 }
 .topbar__tag { display: inline-flex; align-items: center; gap: 8px; }
 .topbar__dot { width: 6px; height: 6px; border-radius: 50%; background: var(--gold-500); flex: none; }
-.topbar__links { display: inline-flex; align-items: center; gap: 14px; }
+.topbar__links { display: inline-flex; align-items: center; gap: 14px; white-space: nowrap; }
+@media (max-width: 1040px) { .topbar__tag { display: none; } }
 .topbar__phone { display: inline-flex; align-items: center; gap: 6px; color: #fff; font-weight: 600; transition: color 0.2s; }
 .topbar__phone .icon { width: 15px; height: 15px; color: var(--gold-400); }
 .topbar__phone:hover { color: var(--gold-400); }
