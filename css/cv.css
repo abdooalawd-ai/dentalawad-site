@@ -378,6 +378,7 @@ html[dir="ltr"] .cv-title::after { --line-dir: right; }
   direction: ltr;
   unicode-bidi: isolate;
 }
+.cv-date--rtl { direction: rtl; }
 .cv-org {
   margin-top: 3px;
   font-size: 0.9rem;
